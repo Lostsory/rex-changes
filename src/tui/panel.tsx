@@ -1,5 +1,5 @@
 import type { MouseEvent } from '@opentui/core'
-import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
+import { useBlur, useFocus, useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { basename } from 'node:path'
 import {
@@ -8,6 +8,7 @@ import {
   type FileChange,
   type PreviewMode,
   type ReviewSource,
+  type ReviewState,
   type WorkingTree,
   type Worktree,
 } from '../core/review'
@@ -153,8 +154,13 @@ function PanelContent({
   const [menu, setMenu] = useState<'filter' | 'keys' | Worktree[]>()
   const [filterFocus, focusFilter] = useState<Filter>()
   const [notice, say] = useState(themeIssues.length ? 'Check theme.json' : '')
-  const refresh = () => setTree(readState(source))
-  useEffect(() => source.subscribe?.(refresh), [source])
+  const [focused, setFocused] = useState(true)
+  useBlur(() => setFocused(false))
+  useFocus(() => setFocused(true))
+  const refresh = (next?: ReviewState) => setTree(next ?? readState(source))
+  useEffect(() => {
+    if (focused) return source.subscribe?.(refresh)
+  }, [source, focused])
   useEffect(() => {
     if (!notice) return
     const timeout = setTimeout(() => say(''), 2400)

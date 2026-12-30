@@ -6,7 +6,8 @@ import { join } from 'node:path'
 // The real checker is local and needs no server. Never reload a developer's live session.
 const rex = `#!/bin/sh
 set -eu
-case "$1 $2" in
+case "$1 \${2:-}" in
+  'version ') echo 'rex 1.0.1' ;;
   'config check')
     if [ -n "$REAL_REX" ]; then exec "$REAL_REX" "$@"; fi
     actions='[]'
@@ -35,6 +36,7 @@ test('managed Rex installation preserves config, conflicts and previous releases
         PATH: dir + ':' + process.env.PATH,
         REAL_REX: Bun.which('rex') ?? '',
         XDG_DATA_HOME: dir,
+        XDG_CONFIG_HOME: dir,
         REX_CONFIG: config,
         TEST_DIR: dir,
         TEST_KEYS: keys,
@@ -49,6 +51,11 @@ test('managed Rex installation preserves config, conflicts and previous releases
     expect(read().match(/dofile\(/g)).toHaveLength(1)
     expect(existsSync(panel)).toBe(true)
     const first = read()
+    const report = cli('doctor')
+    expect(report.success).toBe(true)
+    expect(report.stdout.toString()).toContain('Registered')
+    expect(report.stdout.toString()).not.toContain(dir)
+    expect(read()).toBe(first)
     expect(cli('install').success).toBe(true)
     expect(read()).toBe(first)
     writeFileSync(panel, 'previous release')
@@ -64,6 +71,7 @@ test('managed Rex installation preserves config, conflicts and previous releases
     expect(read()).toBe(original + '\n-- my edits\n')
     expect(readdirSync(base)).toEqual([])
     expect(cli('uninstall').success).toBe(true)
+    expect(cli('doctor').success).toBe(false)
     rmSync(config)
     keys = '[{"keys":["alt+cmd+g"],"action":"existing"}]'
     expect(cli('install').success).toBe(true)
@@ -100,6 +108,7 @@ test('piped Bash installer uses GitHub or HTTPS, cleans up and removes itself of
         HOME: dir,
         BUN_INSTALL: join(dir, '.bun'),
         XDG_DATA_HOME: dir,
+        XDG_CONFIG_HOME: dir,
         REX_CONFIG: config,
         TEST_DIR: dir,
         TEST_KEYS: '[]',
@@ -116,9 +125,13 @@ test('piped Bash installer uses GitHub or HTTPS, cleans up and removes itself of
       exec "$REAL_BUN" "$@"
     `, { mode: 0o755 })
     writeFileSync(join(dir, 'rex'), rex, { mode: 0o755 })
-    writeFileSync(join(dir, 'gh'), '#!/bin/sh\n[ "$VIA" = gh ] && cat "$ARCHIVE"\n', { mode: 0o755 })
+    writeFileSync(join(dir, 'gh'), '#!/bin/sh\n[ "$VIA" = gh ] && [ "$4" = repos/Lostsory/rex-changes/tarball/refs/tags/v0.1.0 ] && cat "$ARCHIVE"\n', { mode: 0o755 })
     writeFileSync(join(dir, 'curl'), `#!/bin/sh
       [ "$VIA" = curl ] || exit 1
+      case "$*" in
+        *codeload.github.com/Lostsory/rex-changes/tar.gz/refs/tags/v0.1.0*|*bun/releases/download/*) ;;
+        *) exit 1 ;;
+      esac
       while [ "$#" -gt 0 ]; do
         if [ "$1" = -o ]; then cp "$ARCHIVE" "$2"; exit $?; fi
         shift
@@ -127,7 +140,9 @@ test('piped Bash installer uses GitHub or HTTPS, cleans up and removes itself of
     `, { mode: 0o755 })
     const files = ['src', 'scripts', 'changes', 'changes.lua', 'install.sh', 'panel.mjs', 'LICENSE', 'package.json', 'bun.lock']
     expect(Bun.spawnSync(['tar', '-czf', archive, ...files.map((f) => './' + f)], { cwd: root }).success).toBe(true)
-    expect(pipe('offline').success).toBe(false)
+    const offline = pipe('offline')
+    expect(offline.stderr.toString()).toContain('Cannot download Rex Changes')
+    expect(offline.success).toBe(false)
     // The fake download is a source tarball, never a valid Bun archive.
     const invalid = pipe('curl')
     expect(invalid.success).toBe(false)
@@ -141,6 +156,7 @@ test('piped Bash installer uses GitHub or HTTPS, cleans up and removes itself of
     writeFileSync(panel, 'previous')
     expect(pipe('gh', 'update').success).toBe(true)
     expect(readFileSync(panel, 'utf8')).toContain('startPanel')
+    expect(pipe('offline', 'doctor').success).toBe(true)
     expect(pipe('offline', 'uninstall').success).toBe(true)
     expect(existsSync(config)).toBe(false)
     expect(existsSync(panel)).toBe(false)

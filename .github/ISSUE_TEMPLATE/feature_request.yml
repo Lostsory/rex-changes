@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest a review workflow or improvement
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What are you trying to review?
+      description: Tell us what makes the task difficult today. Omit private repository details.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What would help?
+      description: Include a concrete example if possible.

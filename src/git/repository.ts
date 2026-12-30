@@ -1,7 +1,8 @@
 import { realpathSync } from 'node:fs'
 import { basename, relative } from 'node:path'
-import type { ReviewSource } from '../core/review'
-import { commonDirectory, listWorktrees, root, snapshot, preview } from './git.mjs'
+import type { ReviewSource, WorkingTree } from '../core/review'
+import { commonDirectory, listWorktrees, root, pollSnapshot, preview } from './git.mjs'
+import { clean } from '../core/diff'
 import { readImage } from './image'
 
 export function openRepository(directory?: string): ReviewSource {
@@ -12,6 +13,7 @@ export function openRepository(directory?: string): ReviewSource {
 }
 
 function repositorySource(dir: string, common: string, prefix = ''): ReviewSource {
+  let version: string | undefined
   return {
     projectName: basename(dir) || dir,
     launchPath: prefix ? prefix + '/' : undefined,
@@ -26,12 +28,55 @@ function repositorySource(dir: string, common: string, prefix = ''): ReviewSourc
         return repositorySource(path, common)
       },
     },
-    snapshot: () => snapshot(dir),
+    snapshot() {
+      version = undefined
+      const next = pollSnapshot(dir)
+      version = next.version
+      return next.tree
+    },
     preview: (file, mode, context) => preview(dir, file, mode, context),
     image: (file, previous) => readImage(dir, file, previous),
     subscribe(refresh) {
-      const timer = setInterval(refresh, 2000)
-      return () => clearInterval(timer)
+      // Keep Git subprocesses off the TUI thread. Only one scan may be in flight.
+      const worker = new Worker(new URL('./poll.ts', import.meta.url))
+      let stopped = false
+      let timer: ReturnType<typeof setTimeout>
+      worker.onerror = () => {
+        // A host without Worker support can still run the synchronous adapter.
+        if (!stopped) {
+          worker.terminate()
+          function fallback() {
+            if (stopped) return
+            refresh()
+            timer = setTimeout(fallback, 2000)
+          }
+          fallback()
+        }
+      }
+      function scan() {
+        const previous = version
+        worker.onmessage = ({ data }: MessageEvent<{ version?: string; tree?: WorkingTree; error?: string }>) => {
+          if (stopped) return
+          // A manual refresh may have overtaken this scan.
+          if (version === previous) {
+            if (data.error !== undefined) {
+              version = undefined
+              refresh({ branch: '', rows: [], allFiles: [], error: clean(data.error) })
+            } else if (data.tree) {
+              version = data.version
+              refresh(data.tree)
+            }
+          }
+          if (!stopped) timer = setTimeout(scan, 2000)
+        }
+        worker.postMessage({ dir, previous })
+      }
+      scan()
+      return () => {
+        stopped = true
+        clearTimeout(timer)
+        worker.terminate()
+      }
     },
   }
 }

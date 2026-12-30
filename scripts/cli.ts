@@ -3,6 +3,7 @@ import {
   cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
   renameSync, rmSync, writeFileSync,
 } from 'node:fs'
+import { themeIssues } from '../src/theme/theme'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 
@@ -16,7 +17,7 @@ const marker = '.rex-changes-install.json'
 const start = '-- >>> rex-changes >>>'
 const end = '-- <<< rex-changes <<<'
 const binding = 'rex.bind("alt+cmd+g", "git_changes")'
-const usage = 'Usage: rex-changes install [--no-shortcut] | update | uninstall | --demo | --version'
+const usage = 'Usage: rex-changes install [--no-shortcut] | update | doctor | uninstall | --demo | --version'
 
 // Self-uninstall moves the app directory away before the final Rex check and reload.
 function run(cmd: string[], cwd = homedir()) {
@@ -109,7 +110,7 @@ function install(command: string, noShortcut: boolean) {
       // Bun 1.5 excludes bun.lock from package archives, even when explicitly listed.
       const lock = existsSync(join(root, 'bun.lock')) ? 'bun.lock' : 'runtime.lock'
       cpSync(join(root, lock), join(stage, 'bun.lock'))
-      for (const name of ['package.json', 'LICENSE', 'panel.mjs', 'changes.lua', 'changes', 'install.sh', 'src', 'scripts/cli.ts', 'scripts/demo.sh'])
+      for (const name of ['package.json', 'LICENSE', 'panel.mjs', 'changes.lua', 'changes', 'install.sh', 'src', 'scripts/cli.ts', 'scripts/demo.sh', 'scripts/sounds.png'])
         cpSync(join(root, name), join(stage, name), { recursive: true })
       // Stage the verified runtime with the app so updates roll back both together.
       if (bundled) cpSync(process.execPath, join(stage, 'bin', 'bun'))
@@ -164,9 +165,40 @@ function install(command: string, noShortcut: boolean) {
   console.log(shortcut ? 'Open Git Changes with ⌥⌘G or rex do git_changes.' : 'Open with rex do git_changes.')
 }
 
+const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
+
+// Keep reports safe to paste into issues. Never print paths, raw Rex output or config values.
+function doctor() {
+  console.log('Rex Changes ' + version)
+  function report(label: string, ok: boolean, value: string) {
+    console.log((ok ? '✓ ' : '✗ ') + label.padEnd(16) + value)
+    if (!ok) process.exitCode = 1
+  }
+  for (const [label, cmd] of [['Git', ['git', '--version']], ['Rex CLI', ['rex', 'version']]] as const) {
+    let found
+    try { found = run([...cmd]).split('\n')[0]?.match(/\d+\.\d+(?:\.\d+)?/)?.[0] } catch {}
+    report(label, !!found, found ?? 'Unavailable')
+  }
+  report('Bun', Bun.semver.satisfies(Bun.version, '>=1.3.14'), Bun.version)
+  report('Theme', !themeIssues.length, themeIssues.length ? 'Check theme.json' : 'OK')
+  try {
+    const info = check()
+    report('Git Changes', info.registered, info.registered ? 'Registered' : 'Action missing')
+    const map = JSON.parse(run(['rex', 'keymap', '--json']))
+    const matches = resolve(map.config.path) === info.path
+    report('Rex server', matches, matches ? 'Config matches' : 'Config mismatch')
+    const bound = map.bindings.some((b: { keys: string[]; action: string }) =>
+      b.keys[0] === 'alt+cmd+g' && b.action === 'git_changes')
+    report('Shortcut', true, bound ? '⌥⌘G' : 'Not bound (optional)')
+  } catch {
+    report('Rex setup', false, 'Run rex config check in Rex')
+  }
+}
+
 const [command, ...args] = process.argv.slice(2)
 try {
-  if (command === '--version') console.log(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version)
+  if (command === '--version') console.log(version)
+  else if (command === 'doctor' && !args.length) doctor()
   else if (!command || command === '--help') console.log(usage)
   else if (command === '--demo') {
     const child = Bun.spawn(['sh', join(root, 'changes'), '--demo'], { stdio: ['inherit', 'inherit', 'inherit'] })

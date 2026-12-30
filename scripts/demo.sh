@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+here=$(CDPATH= cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d "${TMPDIR:-/tmp}/rex-changes-demo.XXXXXXXX")/notifications
 mkdir "$dir"
 cd "$dir"
@@ -95,6 +96,27 @@ printf 'export const delay = 2000\n' > src/hooks/useReminder.ts
 printf 'export const channels = ["system", "chat"]\n' > src/settings/channels.ts
 printf 'export const quietHours = [22, 7]\n' > src/settings/quietHours.ts
 printf 'export const accent = "#66baff"\n' > assets/colors.ts
+cp "$here/sounds.png" assets/sounds.png
+cat > README.md <<'MARKDOWN'
+# Notification sounds
+
+Each alert has its own sound. Urgent
+messages can bypass quiet hours.
+
+## Delivery rules
+
+| Event | Sound | Priority |
+| --- | --- | --- |
+| Direct message | Ping | High |
+| Mention | Chime | High |
+| Reaction | Tap | Low |
+
+## Preview
+
+[Open sound palette](assets/sounds.png)
+
+[Review the rules](src/settings/notifications.ts)
+MARKDOWN
 write_notifications 1
 printf 'export const sound = "default"\n' > src/settings/sound.ts
 printf '%s\n' "$dir"

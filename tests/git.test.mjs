@@ -2,7 +2,7 @@ import { test, expect, afterEach } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, renameSync, unlinkSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { snapshot, preview, root } from '../src/git/git.mjs'
+import { snapshot, pollSnapshot, preview, root } from '../src/git/git.mjs'
 import { openRepository } from '../src/git/repository'
 import { readPreview } from '../src/core/review'
 
@@ -211,4 +211,27 @@ test('worktree picker preserves unusual paths, detached HEAD and independent sna
   expect(trees.list().find(item => item.path === target)?.unavailable).toBe(true)
   expect(() => trees.open(target)).toThrow()
   expect(other.worktrees.open(trees.current).snapshot().branch).toBe('main')
+})
+
+test('idle scans skip unchanged trees and detect repeated edits with the same diff totals', async () => {
+  init()
+  write('a', 'alpha\n')
+  const first = pollSnapshot(dir)
+  expect(pollSnapshot(dir, first.version).tree).toBeUndefined()
+  write('new', 'bravo\n')
+  renameSync(file('new'), file('a'))
+  const second = pollSnapshot(dir, first.version)
+  expect(second.tree).toEqual(first.tree)
+  expect(second.version).not.toBe(first.version)
+  const source = openRepository(dir)
+  source.snapshot()
+  write('a', 'charlie\nadded\n')
+  let stop
+  try {
+    const next = await new Promise(resolve => { stop = source.subscribe(resolve) })
+    expect(next.rows[0].plus).toBe(2)
+    expect(source.preview(next.rows[0], 'file', 3)).toEqual(['charlie', 'added'])
+  } finally {
+    stop?.()
+  }
 })

@@ -1,0 +1,19 @@
+name: Bug report
+description: Report unexpected behavior in Rex Changes
+body:
+  - type: markdown
+    attributes:
+      value: Please remove personal paths, private code and tokens. Use the demo if possible. Report security issues privately via SECURITY.md.
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      placeholder: List the steps, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include your OS, terminal, install method and the output of the doctor command in the README, if available.
+      render: text

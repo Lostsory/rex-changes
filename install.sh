@@ -29,7 +29,7 @@ download_bun() {
     *) return 1 ;;
   esac
   command -v unzip >/dev/null || { echo 'Automatic Bun setup requires unzip.' >&2; return 1; }
-  echo "Downloading Bun $runtime_version for Rex Changes only ($target)…"
+  echo "Downloading Bun $runtime_version for Rex Changes only ($target)..."
   curl -qfsSL --proto '=https' --retry 2 -o "$tmp/bun.zip" \
     "https://github.com/oven-sh/bun/releases/download/bun-v$runtime_version/$target.zip"
   if command -v sha256sum >/dev/null; then
@@ -54,16 +54,16 @@ compatible() {
 }
 
 main() {
-  local repo=Lostsory/rex-changes
+  local repo=Lostsory/rex-changes release=v0.1.0
   local command=${1:-install}
   case "$command" in
-    -h|--help) echo 'Usage: bash install.sh [install [--no-shortcut] | update | uninstall]'; return ;;
+    -h|--help) echo 'Usage: bash install.sh [install [--no-shortcut] | update | doctor | uninstall]'; return ;;
     --no-shortcut) set -- install "$@" ;;
-    install|update|uninstall) ;;
+    install|update|doctor|uninstall) ;;
     *) echo "Unknown command: $command" >&2; return 2 ;;
   esac
   if [[ $# -eq 0 ]]; then set -- install; fi
-  command -v rex >/dev/null || { echo 'Open a local Rex terminal and try again.' >&2; return 1; }
+  [[ "$command" == doctor ]] || command -v rex >/dev/null || { echo 'Open a local Rex terminal and try again.' >&2; return 1; }
   local data=${XDG_DATA_HOME:-}
   [[ "$data" == /* ]] || data="$HOME/.local/share"
   local app="$data/rex-changes/app" bun_path='' candidate fallback='' bundled=0
@@ -81,7 +81,8 @@ main() {
     fi
   done
 
-  if [[ "$command" == uninstall ]]; then
+  if [[ "$command" == uninstall || "$command" == doctor ]]; then
+    [[ -f "$app/scripts/cli.ts" ]] || { echo 'Rex Changes is not installed.' >&2; return 1; }
     bun_path=${bun_path:-$fallback}
     [[ -n "$bun_path" ]] || { echo 'No Bun runtime available. Reinstall before uninstalling.' >&2; return 1; }
     "$bun_path" "$app/scripts/cli.ts" "$@"
@@ -91,10 +92,10 @@ main() {
 
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/rex-changes.XXXXXXXX")
   trap 'rm -rf -- "$tmp"' EXIT
-  echo 'Downloading Rex Changes…'
-  if ! command -v gh >/dev/null || ! gh api --hostname github.com "repos/$repo/tarball/main" > "$tmp/source.tar.gz" 2>"$tmp/gh.log"; then
-    curl -qfsSL --proto '=https' "https://codeload.github.com/$repo/tar.gz/refs/heads/main" -o "$tmp/source.tar.gz" || {
-      echo 'Cannot download Rex Changes. For private access, sign in with gh auth login.' >&2
+  echo "Downloading Rex Changes ${release}..."
+  if ! command -v gh >/dev/null || ! gh api --hostname github.com "repos/$repo/tarball/refs/tags/$release" > "$tmp/source.tar.gz" 2>"$tmp/gh.log"; then
+    curl -qfsSL --proto '=https' "https://codeload.github.com/$repo/tar.gz/refs/tags/$release" -o "$tmp/source.tar.gz" || {
+      echo 'Cannot download Rex Changes. Check your connection and retry.' >&2
       return 1
     }
   fi

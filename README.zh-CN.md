@@ -1,6 +1,10 @@
-# Rex Changes
+# <img src="docs/logo.svg" width="40" alt=""> Rex Changes
 
-[English](README.md) · [MIT](LICENSE)
+[English](README.md)
+
+[![CI](https://github.com/Lostsory/rex-changes/actions/workflows/ci.yml/badge.svg)](https://github.com/Lostsory/rex-changes/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Lostsory/rex-changes)](https://github.com/Lostsory/rex-changes/releases/latest)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 在终端里审查编程助手刚改过的代码。打开 [Rex](https://www.superlogical.com/rex) 的 **Git Changes**，选中文件即可查看当前内容、局部 Diff 或完整 Diff。多个任务同时进行时，可以直接切换 Git 工作树，原来的终端继续运行。
 
@@ -12,19 +16,13 @@
 
 ## 安装到 Rex
 
-在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。仓库目前是私有的，请用有访问权限的账号登录 [GitHub CLI](https://cli.github.com/)。执行前可以先查看[安装脚本](install.sh)。
+在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.0 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.0/install.sh)。
 
 ```bash
-gh api -H Accept:application/vnd.github.raw repos/Lostsory/rex-changes/contents/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.0/install.sh | bash
 ```
 
-仓库公开后，也可以直接使用 curl，无需 GitHub CLI。
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/main/install.sh | bash
-```
-
-脚本会将 main 分支下载到临时目录，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
+脚本从 v0.1.0 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
 
 自动安装运行时支持 macOS 和 Linux 的 ARM64、x86-64 设备，需要 curl、unzip 和 sha256sum 或 shasum。其他平台请自行提供兼容的 Bun。
 
@@ -47,9 +45,17 @@ bun scripts/cli.ts install
 - 只想使用命令面板，可在 `install` 后加 `--no-shortcut`。若 `rex keymap` 显示快捷键已有其他用途，安装器会保留原绑定。曾经手动安装的用户，请先移除旧的 `require("rex_changes")` 和 `git_changes` 绑定，并执行 `rex config check && rex config reload`。
 - Rex 加载配置时会执行安装目录里的 Lua，请只使用可信源码。安装器不会覆盖软链接形式的配置文件或未经它管理的安装目录。
 
+### 兼容性和诊断
+
+已在 macOS ARM64 上用 Rex CLI 1.0.1 验证配置加载。CI 覆盖 macOS 和 Ubuntu，未安装 Rex 时跳过真实 CLI 校验。图片和焦点事件依赖终端支持。安装后在 Rex 中运行以下命令检查版本、主题、动作和快捷键。诊断不会打印项目路径或配置内容。
+
+```sh
+bash "${XDG_DATA_HOME:-$HOME/.local/share}/rex-changes/app/install.sh" doctor
+```
+
 ### 更新和卸载
 
-使用一行命令安装时，把末尾的 `| bash` 换成 `| bash -s -- update` 即可更新，重新打开窗格后生效。安装时不需要快捷键可换成 `| bash -s -- --no-shortcut`。离线卸载可直接运行本机的安装管理脚本。
+从[目标版本](https://github.com/Lostsory/rex-changes/releases)复制安装命令，把末尾的 `| bash` 换成 `| bash -s -- update` 即可更新，重新打开窗格后生效。安装时不需要快捷键可换成 `| bash -s -- --no-shortcut`。离线卸载可直接运行本机的安装管理脚本。
 
 ```sh
 bash "${XDG_DATA_HOME:-$HOME/.local/share}/rex-changes/app/install.sh" uninstall
@@ -79,7 +85,7 @@ bun install --frozen-lockfile
 ./changes --demo
 ```
 
-演示会在临时目录里创建带有两个工作树的独立仓库。打开 `src/settings/notifications.ts` 可查看长 Diff。在实际仓库的任意子目录运行源码目录下的 `changes` 脚本即可预览当前项目。Rex 内默认在右侧分屏，其他终端直接运行。通过 `--block BLOCK_ID` 可指定 Rex 窗格。
+演示会在临时目录里创建带有两个工作树的独立仓库。在 `README.md` 的 Preview 模式点击 **Open sound palette** 可打开图片标签，点击 **Review the rules** 可查看长 Diff。在实际仓库的任意子目录运行源码目录下的 `changes` 脚本即可预览当前项目。Rex 内默认在右侧分屏，其他终端直接运行。通过 `--block BLOCK_ID` 可指定 Rex 窗格。
 
 ### 切换 Git 工作树
 
@@ -94,7 +100,7 @@ bun install --frozen-lockfile
 | 目录 | 职责 |
 | --- | --- |
 | [src/core](src/core/) | 文件状态、变更统计、目录树和 Diff 解析。只依赖标准 JavaScript |
-| [src/git](src/git/) | 定位本地工作树、读取 Git 数据、每两秒通知面板刷新 |
+| [src/git](src/git/) | 定位本地工作树、读取 Git 数据、在后台检查变更 |
 | [src/hosts](src/hosts/) | 连接数据源和界面，管理终端渲染器的启动与关闭 |
 | [src/tui](src/tui/) | OpenTUI + React 面板、输入交互、菜单、文件行与图标 |
 | [src/theme](src/theme/) | 默认主题、个人配置加载和校验 |
@@ -106,7 +112,7 @@ bun install --frozen-lockfile
 
 ## 自定义主题
 
-在已执行 `bun install --frozen-lockfile` 的源码目录运行 `./changes --init-theme`，首次运行会把[内置主题](src/theme/theme.default.json)复制到 `~/.config/rex-changes/theme.json`。如果设置了绝对路径 `XDG_CONFIG_HOME`，则使用 `$XDG_CONFIG_HOME/rex-changes/theme.json`。命令会打印实际路径，重复运行会保留已有文件。
+在安装目录 `${XDG_DATA_HOME:-$HOME/.local/share}/rex-changes/app` 或已安装依赖的源码目录运行 `./changes --init-theme`，首次运行会把[内置主题](src/theme/theme.default.json)复制到 `~/.config/rex-changes/theme.json`。如果设置了绝对路径 `XDG_CONFIG_HOME`，则使用 `$XDG_CONFIG_HOME/rex-changes/theme.json`。命令会打印实际路径，重复运行会保留已有文件。
 
 直接修改个人配置即可。颜色使用 `#RRGGBB`，开关使用 `true` 或 `false`。可以只保留要修改的字段，其他项自动继承内置主题。下面的例子把有变更的目录和圆点改成暖金色，保留目录加粗，单独调整未修改文件的颜色。
 
@@ -202,7 +208,7 @@ Markdown 文件（`.md`、`.markdown`）多一个 Preview 标签，窄窗格下�
 | 左右键 | 横向查看长行 |
 | ?、r 或 q | 查看快捷键、立即刷新或关闭面板 |
 
-每两秒刷新。Files 显示全部文件数，Changes 显示变更文件总数。顶部显示相对 HEAD 的净增删行数，另计未跟踪文本文件。出现 ≈ 时部分文件无法统计。冲突和子模块请在外部处理。局部 Diff 每段最多显示 5000 行。文本模式每行最多 4096 个字符。File 和未跟踪文件的预览上限为 2 MiB，单次 Git 输出上限为 32 MiB。
+聚焦时每两秒在后台检查一次，内容未变时跳过重绘。收到终端失焦事件后暂停，重新聚焦时立即检查。Files 显示全部文件数，Changes 显示变更文件总数。顶部显示相对 HEAD 的净增删行数，另计未跟踪文本文件。出现 ≈ 时部分文件无法统计。冲突和子模块请在外部处理。局部 Diff 每段最多显示 5000 行。文本模式每行最多 4096 个字符。File 和未跟踪文件的预览上限为 2 MiB，单次 Git 输出上限为 32 MiB。
 
 ## 验证
 
@@ -218,3 +224,5 @@ sh -n scripts/demo.sh
 测试运行在临时仓库中，验证审查前后的 Git 索引和工作区内容保持不变，覆盖特殊文件名、二进制文件、混合改动、重命名、删除和工作树隔离。界面测试使用 OpenTUI 测试渲染器验证鼠标、键盘、筛选、窗口缩放和行内高亮。
 
 使用 [MIT 许可证](LICENSE)。
+
+[更新记录](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md)

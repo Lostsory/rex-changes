@@ -1,6 +1,10 @@
-# Rex Changes
+# <img src="docs/logo.svg" width="40" alt=""> Rex Changes
 
-[简体中文](README.zh-CN.md) · [MIT](LICENSE)
+[简体中文](README.zh-CN.md)
+
+[![CI](https://github.com/Lostsory/rex-changes/actions/workflows/ci.yml/badge.svg)](https://github.com/Lostsory/rex-changes/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Lostsory/rex-changes)](https://github.com/Lostsory/rex-changes/releases/latest)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Review a coding agent’s edits without leaving your terminal. Open **Git Changes** in [Rex](https://www.superlogical.com/rex), pick a file, and switch between the working copy, changed hunks and a full-file diff. Switch worktrees to review another task while the agent keeps working.
 
@@ -12,19 +16,13 @@ Rex Changes is an independent [OpenTUI](https://github.com/anomalyco/opentui) an
 
 ## Install in Rex
 
-Run this in a local Rex terminal with Git installed. **You don’t need to install Bun first.** While the repository is private, sign in to [GitHub CLI](https://cli.github.com/) with an account that can read it. Review [install.sh](install.sh) before running it.
+Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.0 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.0/install.sh) first.
 
 ```bash
-gh api -H Accept:application/vnd.github.raw repos/Lostsory/rex-changes/contents/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.0/install.sh | bash
 ```
 
-Once the repository is public, you can use curl without GitHub CLI.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/main/install.sh | bash
-```
-
-The script downloads the main branch into a temporary directory. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
+The installer downloads the matching v0.1.0 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
 
 Automatic runtime setup supports macOS and Linux on ARM64 and x86-64. It uses curl, unzip and sha256sum or shasum. On other systems, provide a compatible Bun yourself.
 
@@ -47,9 +45,17 @@ In a Rex terminal inside a Git worktree, press **⌘⇧P** to open the Command P
 - Pass `--no-shortcut` to `install` to use just the command palette. An existing shortcut reported by `rex keymap` for another action is kept. If you previously installed manually, remove your old `require("rex_changes")` and `git_changes` binding first, then run `rex config check && rex config reload`.
 - Only install from a trusted checkout. Rex executes the installed Lua when it loads the config. The installer leaves symlinked config files and unmanaged app directories alone.
 
+### Compatibility and diagnostics
+
+Rex configuration loading was tested with Rex CLI 1.0.1 on macOS ARM64. CI covers macOS and Ubuntu and skips the live CLI check when Rex is unavailable. Image and focus events depend on terminal support. After installation, run this in Rex to check versions, theme, action and shortcut without printing paths or configuration contents.
+
+```sh
+bash "${XDG_DATA_HOME:-$HOME/.local/share}/rex-changes/app/install.sh" doctor
+```
+
 ### Update or remove
 
-For a shell install, replace `| bash` with `| bash -s -- update` to update or `| bash -s -- --no-shortcut` to install without a key binding. Reopen the pane to load an update. Use the installed copy to uninstall offline.
+Copy the install command for the [target release](https://github.com/Lostsory/rex-changes/releases) and replace `| bash` with `| bash -s -- update` to update or `| bash -s -- --no-shortcut` to install without a key binding. Reopen the pane to load an update. Use the installed copy to uninstall offline.
 
 ```sh
 bash "${XDG_DATA_HOME:-$HOME/.local/share}/rex-changes/app/install.sh" uninstall
@@ -79,7 +85,7 @@ bun install --frozen-lockfile
 ./changes --demo
 ```
 
-The demo creates a temporary Git repository with two working trees. Open `src/settings/notifications.ts` for a long diff. In a real repository, run the checkout’s `changes` script from the directory you want to inspect. It opens a split in Rex and runs inline elsewhere. Use `--block BLOCK_ID` to target a particular Rex pane.
+The demo creates a temporary Git repository with two working trees. Open `README.md`, select **Preview** and follow **Open sound palette** for an image tab or **Review the rules** for a long diff. In a real repository, run the checkout’s `changes` script from the directory you want to inspect. It opens a split in Rex and runs inline elsewhere. Use `--block BLOCK_ID` to target a particular Rex pane.
 
 ## Review a change
 
@@ -103,11 +109,11 @@ Click the split icon next to Expand in the preview tab bar to switch between sta
 
 Switching worktrees keeps the filter, layout and split ratio. It closes the old preview tabs and changes only the panel process’s directory. The original terminal stays where it was. Detached worktrees display a short commit ID.
 
-The view refreshes every two seconds. Diff shows the net change against HEAD, including staged and unstaged edits. Untracked files appear as additions. Green means added, orange modified, red with a strike deleted, and lilac renamed. Git may report a rename as a deletion and an addition. Blue folders contain changes.
+The panel checks for changes in the background every two seconds and skips unchanged views. It pauses on terminal blur and checks again on focus. Diff shows the net change against HEAD, including staged and unstaged edits. Untracked files appear as additions. Green means added, orange modified, red with a strike deleted, and lilac renamed. Git may report a rename as a deletion and an addition. Blue folders contain changes.
 
 ## Appearance and limits
 
-Run `./changes --init-theme` to create `~/.config/rex-changes/theme.json` without overwriting an existing file. Override any subset of the [default theme](src/theme/theme.default.json), run `./changes --check-theme` and reopen the panel.
+From a source checkout or the installed app directory (`${XDG_DATA_HOME:-$HOME/.local/share}/rex-changes/app`), run `./changes --init-theme` to create `~/.config/rex-changes/theme.json` without overwriting an existing file. Override any subset of the [default theme](src/theme/theme.default.json), run `./changes --check-theme` and reopen the panel.
 
 ```json
 {
@@ -134,3 +140,5 @@ bun pm pack --dry-run
 [Git](src/git/) implements the [ReviewSource interface](src/core/review.ts). The [terminal host](src/hosts/) connects it to the [UI](src/tui/). Tests use temporary repositories and the OpenTUI test renderer. CI runs on macOS and Linux. The Rex-specific config check runs where the CLI is available.
 
 Licensed under the [MIT License](LICENSE).
+
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)

@@ -3,6 +3,7 @@ set -eu
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 if [ -x "$here/bin/bun" ]; then bun="$here/bin/bun"; else bun=$(command -v bun); fi
 case "${1:-}" in
+  doctor) exec "$bun" "$here/scripts/cli.ts" doctor ;;
   --init-theme|--check-theme) exec "$bun" "$here/src/theme/theme.ts" "$1" ;;
 esac
 target=""
@@ -11,7 +12,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --demo) demo=true ;;
     --block) shift; target=${1:?Missing Rex block ID} ;;
-    *) echo "Usage: changes [--demo] [--block BLOCK_ID] | --init-theme | --check-theme" >&2; exit 2 ;;
+    *) echo "Usage: changes [doctor | --demo] [--block BLOCK_ID] | --init-theme | --check-theme" >&2; exit 2 ;;
   esac
   shift
 done

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
@@ -40,9 +41,8 @@ export function listWorktrees(common) {
 }
 
 // Porcelain v2 uses NUL records so tabs, spaces and newlines in names are preserved.
-function status(dir) {
-  const records = git(dir, ['status','--porcelain=v2','--branch','--no-ahead-behind',
-    '--untracked-files=all','--renames','-z']).split('\0')
+function status(raw) {
+  const records = raw.split('\0')
   const files = new Map()
   let branch, oid
   for (let i = 0; i < records.length; i++) {
@@ -92,7 +92,25 @@ function newStats(path) {
 }
 
 export function snapshot(dir) {
-  const { branch, oid, files } = status(dir)
+  return pollSnapshot(dir).tree
+}
+
+// Porcelain alone cannot distinguish two edits to the same dirty file.
+// Hash the raw records before sorting, diffing or reading untracked contents.
+export function pollSnapshot(dir, previous) {
+  const raw = git(dir, ['status','--porcelain=v2','--branch','--no-ahead-behind',
+    '--untracked-files=all','--renames','-z'])
+  const { branch, oid, files } = status(raw)
+  const index = git(dir, ['ls-files', '--cached', '-z'])
+  const hash = createHash('sha256').update(raw).update('\0').update(index)
+  for (const path of files.keys()) {
+    try {
+      const st = lstatSync(dir + '/' + path, { bigint: true })
+      hash.update(`|${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`)
+    } catch (e) { hash.update('|' + e.code) }
+  }
+  const version = hash.digest('hex')
+  if (version === previous) return { version }
   const rows = [...files.values()]
   const stats = oid !== '(initial)' && rows.some(f => f.xy !== '.?') ? numstat(dir) : new Map()
   for (const f of rows) {
@@ -108,12 +126,12 @@ export function snapshot(dir) {
   // Status includes untracked and deleted paths. Merge the index without
   // stat-ing every file or counting unchanged entries in the diff totals.
   const all = new Map(files)
-  for (const path of git(dir, ['ls-files', '--cached', '-z']).split('\0')) {
+  for (const path of index.split('\0')) {
     if (!path || all.has(path)) continue
     all.set(path, { path, code: '', state: 'clean' })
   }
   const allFiles = [...all.values()].sort((a,b) => a.path.localeCompare(b.path))
-  return { branch, rows, allFiles }
+  return { version, tree: { branch, rows, allFiles } }
 }
 
 function textLines(text) {

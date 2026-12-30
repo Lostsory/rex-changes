@@ -5,3 +5,5 @@ export function commonDirectory(dir: string): string
 export function listWorktrees(common: string): Worktree[]
 export function snapshot(dir: string): WorkingTree
 export function preview(dir: string, file: FileChange, mode?: PreviewMode, context?: number): string[]
+export function pollSnapshot(dir: string): { version: string; tree: WorkingTree }
+export function pollSnapshot(dir: string, previous?: string): { version: string; tree?: WorkingTree }

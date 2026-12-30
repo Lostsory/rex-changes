@@ -13,6 +13,7 @@ export type FileChange = {
   minus?: number
 }
 export type WorkingTree = { branch: string; rows: FileChange[]; allFiles: FileChange[] }
+export type ReviewState = WorkingTree & { error?: string }
 export type Worktree = { path: string; branch: string; unavailable: boolean }
 export type PreviewMode = 'file' | 'diff' | 'full'
 
@@ -32,7 +33,7 @@ export interface ReviewSource {
     file: FileChange,
     previous?: string
   ): Promise<{ version: string; bytes: Uint8Array } | undefined>
-  subscribe?(refresh: () => void): () => void
+  subscribe?(refresh: (tree?: ReviewState) => void): () => void
 }
 
 export function fileStatus(file: FileChange) {
@@ -65,7 +66,7 @@ export function changeTotals(rows: FileChange[]) {
 
 const errorText = (e: unknown) => clean(e instanceof Error ? e.message : String(e))
 
-export function readState(source: ReviewSource): WorkingTree & { error?: string } {
+export function readState(source: ReviewSource): ReviewState {
   try {
     return source.snapshot()
   } catch (e) {
