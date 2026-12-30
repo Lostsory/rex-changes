@@ -69,12 +69,21 @@ export function PreviewTitle({ path, width }: { path: string; width: number }) {
   )
 }
 
-export function PreviewDivider({ width, onResize }: { width: number; onResize: (y: number) => void }) {
+export function PreviewDivider({
+  columns,
+  length,
+  onResize,
+}: {
+  columns: boolean
+  length: number
+  onResize: (position: number, commit: boolean) => void
+}) {
   // Rex applies pointer overrides to the entire terminal. Keep feedback on the divider.
   const pointer = usePointer()
   const [hover, setHover] = useState(false)
   const [dragging, setDragging] = useState(false)
   const held = useRef(false)
+  const position = (e: MouseEvent) => columns ? e.x : e.y
   const release = () => {
     held.current = false
     setDragging(false)
@@ -82,11 +91,15 @@ export function PreviewDivider({ width, onResize }: { width: number; onResize: (
   useBlur(release)
   const active = hover || dragging
 
-  const grip = Math.min(6, width)
-  const left = Math.floor((width - grip) / 2)
+  const grip = Math.min(columns ? 3 : 6, length)
+  const start = Math.floor((length - grip) / 2)
+  const stroke = columns ? '│\n' : '─'
+  const handle = columns ? '┃\n' : '━'
+  const width = columns ? 1 : length
+  const height = columns ? length : 1
   return (
     <box
-      height={1}
+      height={height}
       width={width}
       flexShrink={0}
       {...pointer.hover(
@@ -100,18 +113,18 @@ export function PreviewDivider({ width, onResize }: { width: number; onResize: (
         setDragging(true)
       }}
       onMouseDrag={(e) => {
-        if (held.current && e.button === 0) onResize(e.y)
+        if (held.current && e.button === 0) onResize(position(e), false)
       }}
       onMouseDragEnd={(e) => {
-        if (held.current) onResize(e.y)
+        if (held.current) onResize(position(e), true)
         release()
       }}
       onMouseUp={release}
     >
-      <text height={1} selectable={false} fg={active ? c.ui.accent : c.diff.divider}>
-        {'─'.repeat(left)}
-        <span fg={active ? c.ui.accent : c.diff.scrollThumb}>{'━'.repeat(grip)}</span>
-        {'─'.repeat(width - left - grip)}
+      <text width={width} height={height} selectable={false} fg={active ? c.ui.accent : c.diff.divider}>
+        {stroke.repeat(start)}
+        <span fg={active ? c.ui.accent : c.diff.scrollThumb}>{handle.repeat(grip)}</span>
+        {stroke.repeat(length - start - grip)}
       </text>
     </box>
   )

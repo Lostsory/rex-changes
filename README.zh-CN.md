@@ -2,9 +2,11 @@
 
 [English](README.md) · [MIT](LICENSE)
 
-在终端里审查编程助手刚改过的代码。打开 [Rex](https://www.superlogical.com/rex/docs) 的 **Git Changes**，选中文件即可查看当前内容、局部 Diff 或完整 Diff。多个任务同时进行时，可以直接切换 Git 工作树，原来的终端继续运行。
+在终端里审查编程助手刚改过的代码。打开 [Rex](https://www.superlogical.com/rex) 的 **Git Changes**，选中文件即可查看当前内容、局部 Diff 或完整 Diff。多个任务同时进行时，可以直接切换 Git 工作树，原来的终端继续运行。
 
-![从文件树查看 Diff，在 Markdown 中打开图片标签，再切换到另一棵工作树](docs/screenshots/review.gif)
+![在 Rex 命令面板搜索 Git Changes，按回车打开右侧窗格并切换工作树，原终端仍停留在原来的分支。](docs/screenshots/rex.gif)
+
+25 秒 Rex 实录 · [Rex 官方文档](https://www.superlogical.com/rex/docs) · [查看面板操作](#操作) · [体验示例项目](#免配置体验)
 
 这是一个基于 OpenTUI 和 React 的独立工具，使用 Rex 的终端分屏，也可以在普通终端运行。审查面板只读，不会暂存、提交或检出分支。
 
@@ -39,7 +41,7 @@ bun scripts/cli.ts install
 
 </details>
 
-聚焦 Git 工作树中的终端，按 **⌥⌘G**，或按 **⇧⌘P** 搜索 **Git Changes**，也可以运行 `rex do git_changes`。工具根据前台进程的工作目录定位工作树，在右侧打开占宽 38% 的窗格。同一标签页、同一工作树内再次触发会聚焦已有面板。
+聚焦 Git 工作树中的 Rex 终端，按 **⌘⇧P** 打开命令面板，输入 **Git Changes**，按 **Enter** 打开右侧窗格。如果已绑定快捷键，也可以直接按 **⌥⌘G**。命令行入口是 `rex do git_changes`。工具根据前台进程的工作目录定位工作树，在右侧打开占宽 38% 的窗格。同一标签页、同一工作树内再次触发会聚焦已有面板。
 
 - 安装器将运行文件复制到 `~/.local/share/rex-changes/app`，安装锁定版本的依赖，并在 `rex config check` 返回的配置文件中写入带标记的配置段。修改已有文件前会先备份，校验或加载失败会回滚。
 - 只想使用命令面板，可在 `install` 后加 `--no-shortcut`。若 `rex keymap` 显示快捷键已有其他用途，安装器会保留原绑定。曾经手动安装的用户，请先移除旧的 `require("rex_changes")` 和 `git_changes` 绑定，并执行 `rex config check && rex config reload`。
@@ -134,11 +136,15 @@ bun install --frozen-lockfile
 
 ## 操作
 
+![在 Rex Changes 中切换文件与 Diff 视图，拖动分隔条调整上下和左右布局，从 Markdown 打开图片，切换 Git 工作树并重开面板恢复布局。](docs/screenshots/review.gif)
+
+27 秒独立面板演示，录制于 [Ghostty](https://ghostty.org/)（[GitHub](https://github.com/ghostty-org/ghostty)） · 切换布局、拖动分隔条，从 Markdown 链接打开图片。
+
 顶部显示 Git 工作树根目录名。目录树第一行固定显示项目根目录，可以点击、按 Enter 或空格折叠和展开。从子目录启动时，All files 会定位到当前目录，保留路径中的各级目录，即使当前目录为空也能看到它。文件和变更统计仍覆盖整个工作树。平铺列表只显示文件。演示项目名为 `notifications`，打开 `src/settings/notifications.ts` 可以体验长 Diff。
 
 点击文件会在预览区右侧追加标签。再次点击同一文件会回到原标签，同名文件会带上目录名。滚轮只滚动指针所在区域，浏览文件树时保留当前预览。方向键选中的文件共用一个临时预览位置。每个标签在当前会话中单独保留阅读位置、预览模式和上下文行数。
 
-拖动预览标签栏上方的横线可以调整分屏高度。往上拖扩大预览，往下拖扩大文件树。整条横线都可拖动。在当前面板内切换文件、隐藏预览或从放大模式返回时，保留调整后的比例。
+打开文件后，点击预览标签栏右侧、放大按钮左边的分屏图标，可在上下布局和左右布局之间切换。拖动横线调整高度，拖动竖线调整宽度。松开鼠标时保存比例。两种布局分别记忆，重新打开面板后沿用上次的布局和比例。窗格不足 57 列时，面板临时使用上下布局并隐藏切换按钮，拉宽后恢复。
 
 标签放不下时，将指针停在标签栏上，用触控板左右滑动或上下滚动鼠标滚轮，横向浏览标签。滚动标签栏会保留当前文件和正文位置。点击标签或两侧箭头可切换文件。
 
@@ -148,7 +154,7 @@ bun install --frozen-lockfile
 
 Markdown 文件（`.md`、`.markdown`）多一个 Preview 标签，窄窗格下简写为 MD。未修改的文档默认显示排版，按 `1` 可看源码。修改过的文档首次沿用普通文件的模式。Markdown 单独记录模式，切换时不影响其他文件。已删除的文件保留原有的差异查看方式。
 
-模式保存在 `~/.local/state/rex-changes/` 下的 `preview-mode` 和 `markdown-preview`。若 `XDG_STATE_HOME` 是绝对路径，则使用 `$XDG_STATE_HOME/rex-changes/`。只记录模式名，不保存仓库路径或文件内容。
+模式保存在 `~/.local/state/rex-changes/` 下的 `preview-mode` 和 `markdown-preview`。若 `XDG_STATE_HOME` 是绝对路径，则使用 `$XDG_STATE_HOME/rex-changes/`。同一目录下的 `preview-layout`、`preview-rows`、`preview-columns` 分别记录布局、上下比例和左右比例。偏好设置由所有项目共用，不保存仓库路径或文件内容。
 
 | 按键 | 模式 | 预览内容 |
 | --- | --- | --- |

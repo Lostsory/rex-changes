@@ -2,9 +2,11 @@
 
 [简体中文](README.zh-CN.md) · [MIT](LICENSE)
 
-Review a coding agent’s edits without leaving your terminal. Open **Git Changes** in [Rex](https://www.superlogical.com/rex/docs), pick a file, and switch between the working copy, changed hunks and a full-file diff. Switch worktrees to review another task while the agent keeps working.
+Review a coding agent’s edits without leaving your terminal. Open **Git Changes** in [Rex](https://www.superlogical.com/rex), pick a file, and switch between the working copy, changed hunks and a full-file diff. Switch worktrees to review another task while the agent keeps working.
 
-![Rex Changes demo showing the file tree, a diff, a Markdown link opening an image tab, and switching to another worktree](docs/screenshots/review.gif)
+![Search for Git Changes in the Rex Command Palette, open the right pane, and switch worktrees without leaving the original branch in the shell.](docs/screenshots/rex.gif)
+
+25 seconds in Rex · [Rex docs](https://www.superlogical.com/rex/docs) · [Explore the panel](#review-a-change) · [Try the sample project](#try-it-without-changing-rex-settings)
 
 Rex Changes is an independent [OpenTUI](https://github.com/anomalyco/opentui) and React tool. It runs in a Rex terminal split or a standalone terminal. It reads local Git data without staging, committing or checking out branches.
 
@@ -39,7 +41,7 @@ bun scripts/cli.ts install
 
 </details>
 
-In Rex, focus a terminal in any Git working tree and press **⌥⌘G**, search for **Git Changes** with **⇧⌘P**, or run `rex do git_changes`. The action uses the foreground process’s directory and opens a right split at 38% width. Opening it again in the same tab and worktree focuses the existing pane.
+In a Rex terminal inside a Git worktree, press **⌘⇧P** to open the Command Palette. Type **Git Changes** and press **Enter**. You can also use **⌥⌘G** if the shortcut is installed, or run `rex do git_changes`. The action uses the foreground process’s directory and opens a right split at 38% width. Opening it again in the same tab and worktree focuses the existing pane.
 
 - The installer copies the runtime to `~/.local/share/rex-changes/app`, installs locked dependencies and adds a marked block to the file reported by `rex config check`. It backs up an existing config before editing it, checks the result and reloads Rex. A failed check or reload triggers a rollback.
 - Pass `--no-shortcut` to `install` to use just the command palette. An existing shortcut reported by `rex keymap` for another action is kept. If you previously installed manually, remove your old `require("rex_changes")` and `git_changes` binding first, then run `rex config check && rex config reload`.
@@ -81,17 +83,23 @@ The demo creates a temporary Git repository with two working trees. Open `src/se
 
 ## Review a change
 
+![Rex Changes switches between file and diff views, resizes stacked and side-by-side panes, opens an image from Markdown, and switches Git worktrees.](docs/screenshots/review.gif)
+
+27 seconds in [Ghostty](https://ghostty.org/) ([GitHub](https://github.com/ghostty-org/ghostty)) · Switch layouts, resize panes, and follow a Markdown link to an image.
+
 | Control | Action |
 | --- | --- |
 | Click the project name or press `t` | List worktrees by branch and path. A check marks the current one. Select with the mouse or arrows and Enter. |
 | `f` or Tab · `v` | Filter to changed files or show all files · switch tree and list views |
-| Click a file or press Space | Preview below the file list. Drag the divider to resize. |
+| Click a file or press Space | Open the preview. Drag the divider to resize. |
 | `1` · `2` · `3` | Working file · diff with context · full file with changes highlighted |
 | `[` and `]` | Adjust context from 0 to 99 lines per side. The default is 3. |
 | `4` | Render Markdown or view an image. Local links open in tabs. Web links open in the browser when clicked. |
 | `{` and `}` · `w` | Switch tabs · close the current tab |
 | Enter · Esc | Expand a preview · return to the previous view |
 | `?` · `r` · `q` | Show shortcuts · refresh · quit |
+
+Click the split icon next to Expand in the preview tab bar to switch between stacked and side-by-side panes. Rex Changes remembers the layout and each divider ratio across projects and restarts. Below 57 columns, the button disappears and the panes stack temporarily. Widen the terminal to restore the layout.
 
 Switching worktrees keeps the filter, layout and split ratio. It closes the old preview tabs and changes only the panel process’s directory. The original terminal stays where it was. Detached worktrees display a short commit ID.
 

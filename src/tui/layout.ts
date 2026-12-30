@@ -13,3 +13,30 @@ export function clip(value: string, room: number, tail = false) {
   }
   return tail ? '…' + result : result + '…'
 }
+
+export type SplitLayout = 'rows' | 'columns'
+export const minPaneWidth = 28
+export const minColumnsWidth = 2 * minPaneWidth + 1
+
+// Include the divider in the first pane's share, matching the original height calculation.
+export function splitGeometry(
+  columns: boolean,
+  width: number,
+  height: number,
+  header: number,
+  stride: number,
+  ratio: number
+) {
+  const size = columns ? width : height
+  const min = (columns ? minPaneWidth : 3 * stride) + 1
+  const max = size - (columns ? minPaneWidth : header + 4)
+  const bound = (n: number) => Math.max(min, Math.min(n, max))
+  const first = bound(Math.round(size * ratio))
+  return {
+    listWidth: columns ? first - 1 : width,
+    listHeight: columns ? height : first - 1,
+    paneWidth: columns ? width - first : width,
+    paneHeight: columns ? height : height - first,
+    ratioAt: (position: number) => bound(position + 1) / size,
+  }
+}

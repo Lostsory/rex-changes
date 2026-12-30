@@ -14,7 +14,7 @@ import {
 import { clean } from '../core/diff'
 import { resolveMarkdownLink, headingSlug } from '../core/markdownLink'
 import { palette as c, themeIssues } from '../theme/theme'
-import { clamp, clip } from './layout'
+import { clamp, clip, minColumnsWidth, minPaneWidth, splitGeometry, type SplitLayout } from './layout'
 import { Heading, Totals, FileRow, FolderRow } from './rows'
 import {
   PreviewLine,
@@ -48,6 +48,10 @@ type PanelProps = {
   openWebLink?: (url: string) => Promise<boolean>
   initialPath?: string
   previewPreference?: {
+    loadLayout?(): SplitLayout
+    saveLayout?(layout: SplitLayout): boolean
+    loadRatio?(layout: SplitLayout): number | undefined
+    saveRatio?(layout: SplitLayout, ratio: number): boolean
     load(): PreviewMode
     save(mode: PreviewMode): boolean
     loadMarkdown?(): DisplayMode | undefined
@@ -61,7 +65,8 @@ type Checkout = {
   tree: WorkingTree
   filter: Filter
   treeView: boolean
-  splitRatio: number
+  layout: SplitLayout
+  ratios: Record<SplitLayout, number>
 }
 
 export function Panel(props: PanelProps) {
@@ -131,7 +136,15 @@ function PanelContent({
   const [top, setTop] = useState(0)
   const [freeScroll, setFreeScroll] = useState(false)
   const [mode, setMode] = useState<'list' | 'peek' | 'full'>('list')
-  const [splitRatio, setSplitRatio] = useState(checkout?.splitRatio ?? 0.55)
+  const [orientation, setOrientation] = useState<SplitLayout>(
+    () => checkout?.layout ?? previewPreference?.loadLayout?.() ?? 'rows'
+  )
+  const [ratios, setRatios] = useState(
+    () => checkout?.ratios ?? {
+      rows: previewPreference?.loadRatio?.('rows') ?? 0.55,
+      columns: previewPreference?.loadRatio?.('columns') ?? 0.38,
+    }
+  )
   const [previewMode, setPreviewMode] = useState<PreviewMode>(() => previewPreference?.load() ?? 'diff')
   const [markdownMode, setMarkdownMode] = useState(() => previewPreference?.loadMarkdown?.())
   const [tabHint, setTabHint] = useState('')
@@ -221,11 +234,14 @@ function PanelContent({
   const space = Math.max(1, h - headH)
   const inset = split && h >= 20 ? 1 : 0
   const previewHeader = titleHeight + inset + 1
-  // The top pane includes the divider. Keep three entries and four preview lines usable.
-  const splitHeight = (rows: number) =>
-    Math.max(3 * stride + 1, Math.min(rows, space - previewHeader - 4))
-  const upperH = detail ? 0 : split ? splitHeight(Math.round(space * splitRatio)) : space
-  const listH = upperH - Number(split)
+  const canSplitColumns = w >= minColumnsWidth
+  const sideBySide = split && canSplitColumns && orientation === 'columns'
+  const direction = sideBySide ? 'columns' : 'rows'
+  const panes = splitGeometry(sideBySide, w, space, previewHeader, stride, ratios[direction])
+  const listW = split ? panes.listWidth : w
+  const listH = split ? panes.listHeight : space
+  const paneW = split ? panes.paneWidth : w
+  const paneH = split ? panes.paneHeight : space
   const capacity = Math.max(1, Math.floor(listH / stride))
   const pinned = entries[0]?.path === '' && capacity > 1 ? 1 : 0
   // The wheel moves the viewport independently. Explicit navigation reveals the selection.
@@ -254,13 +270,13 @@ function PanelContent({
   const showingImage = activeMode === 'image'
   const picture = useImagePreview(source, showDiff && showingImage ? file : undefined)
   const sourceMode = activeMode === 'markdown' || activeMode === 'image' ? 'file' : activeMode
-  const previewH = Math.max(1, space - upperH - (split ? previewHeader : 0))
-  const previewY = headH + upperH + (tallPreview ? 1 : 0)
+  const previewH = Math.max(1, paneH - (split ? previewHeader : 0))
+  const previewY = h - paneH + (tallPreview ? 1 : 0)
   const coveredTitle =
     (picker && previewY < picker.top + picker.height) ||
     (helpOpen && previewY < help.top + help.height) ||
-    (filterOpen && previewY < filterTop + filterHeight)
-  const columns = useMemo(() => {
+    (filterOpen && !sideBySide && previewY < filterTop + filterHeight)
+  const { nameColumn, plusWidth, minusWidth } = useMemo(() => {
     let nameColumn = 0,
       plusWidth = 1,
       minusWidth = 1
@@ -269,12 +285,13 @@ function PanelContent({
       plusWidth = Math.max(plusWidth, String(f.plus ?? 0).length)
       minusWidth = Math.max(minusWidth, String(f.minus ?? 0).length)
     }
-    return {
-      nameColumn: w >= 48 ? Math.min(nameColumn + 1, Math.floor(w * 0.39)) : 0,
-      plusWidth,
-      minusWidth,
-    }
-  }, [files, w])
+    return { nameColumn, plusWidth, minusWidth }
+  }, [files])
+  const columns = {
+    nameColumn: listW >= 48 ? Math.min(nameColumn + 1, Math.floor(listW * 0.39)) : 0,
+    plusWidth,
+    minusWidth,
+  }
   const sourceLines = useMemo(
     () => (showDiff && !showingImage && file ? readPreview(source, file, sourceMode, context) : []),
     [source, file, showDiff, showingImage, sourceMode, context]
@@ -283,20 +300,20 @@ function PanelContent({
   const document =
     activeMode === 'markdown' && showDiff ? sourceLines.map((l) => l.body).join('\n') : undefined
   const rendered = useMemo(
-    () => (document === undefined ? undefined : markdownRows(document, Math.max(8, w - 6))),
-    [document, w]
+    () => (document === undefined ? undefined : markdownRows(document, Math.max(8, paneW - 6))),
+    [document, paneW]
   )
   const lines = rendered ?? sourceLines
   const offset = clamp(scroll, lines.length - previewH)
   const visible = lines.slice(offset, offset + previewH)
   const scrollable = lines.length > previewH
-  const previewWidth = scrollable ? w - 2 : w
-  const layout = previewTabs(changed, markdown, w - 2, activeMode, pictureKind)
+  const previewWidth = scrollable ? paneW - 2 : paneW
+  const layout = previewTabs(changed, markdown, paneW - 2, activeMode, pictureKind)
   const modeWidth = showModes ? layout.width : 4
   const imageInfo =
     picture && 'info' in picture ? (file?.code === 'D' ? 'HEAD  ·  ' : '') + picture.info : ''
   const range = showingImage
-    ? w >= modeWidth + imageInfo.length + 4
+    ? paneW >= modeWidth + imageInfo.length + 4
       ? imageInfo
       : imageInfo.split('  ·  ')[0]!
     : scrollable
@@ -329,7 +346,7 @@ function PanelContent({
     for (const line of sourceLines) maxLine = Math.max(maxLine, line.before ?? 0, line.after ?? 0)
     return String(maxLine).length
   }, [sourceLines])
-  const digits = Math.max(w >= 48 ? 2 : 1, lineDigits)
+  const digits = Math.max(paneW >= 48 ? 2 : 1, lineDigits)
 
   function cancel() {
     setMenu(undefined)
@@ -355,7 +372,19 @@ function PanelContent({
     const next = worktrees.open(path)
     const tree = next.snapshot()
     onWorktreeChange?.(path)
-    onSwitch({ source: next, tree, filter, treeView, splitRatio })
+    onSwitch({ source: next, tree, filter, treeView, layout: orientation, ratios })
+  }
+  function switchLayout() {
+    cancel()
+    setHoverPath(undefined)
+    const next = sideBySide ? 'rows' : 'columns'
+    setOrientation(next)
+    if (previewPreference?.saveLayout?.(next) === false) say('Layout not saved')
+  }
+  function resizeSplit(position: number, commit: boolean) {
+    const ratio = panes.ratioAt(sideBySide ? position : position - headH)
+    setRatios((prev) => ({ ...prev, [direction]: ratio }))
+    if (commit && previewPreference?.saveRatio?.(direction, ratio) === false) say('Split not saved')
   }
   function changePreview(next: DisplayMode, padding: number) {
     const n = clamp(padding, 99)
@@ -563,7 +592,8 @@ function PanelContent({
     if (showDiff && key === 'left') tabs.update(({ pan }) => ({ pan: Math.max(0, pan - 8) }))
   })
 
-  if (w < 28 || h < 7) return <text fg={c.ui.notice}>{clip(' Resize to 28 × 7 · q quit', w)}</text>
+  if (w < minPaneWidth || h < 7)
+    return <text fg={c.ui.notice}>{clip(' Resize to 28 × 7 · q quit', w)}</text>
   const filterLabel = showAll && w < 38 ? 'All' : filter
   const viewLabel =
     (split ? 'Hide' : 'View') +
@@ -623,8 +653,8 @@ function PanelContent({
         onHint={setTabHint}
       />
     )
-  const splitRange = w >= modeWidth + range.length + 4 ? range : ''
-  const hintRoom = w - modeWidth - splitRange.length - 6
+  const splitRange = paneW >= modeWidth + range.length + 4 ? range : ''
+  const hintRoom = paneW - modeWidth - splitRange.length - 6
   return (
     <box width={w} height={h} backgroundColor={c.ui.background} flexDirection="column">
       {detail ? (
@@ -718,139 +748,159 @@ function PanelContent({
           </box>
           {!tiny && (
             <box height={1} paddingX={1}>
-              <RowGap width={w - 2} below={stride === 2 ? colors[0] : c.ui.background} />
+              <RowGap width={listW - 2} below={stride === 2 ? colors[0] : c.ui.background} />
             </box>
           )}
         </>
       )}
-      {!detail && (
-        <box height={listH} overflow="hidden" onMouseScroll={scrollWheel(scrollList)}>
-          {displayed.map((entry, i) => {
-            // Kitty draws images separately from terminal text. Keep the
-            // covered rows in place but don't send images through the popup.
-            const y = headH + i * stride
-            const iconRight = 4 + Math.min(treeView ? entry.depth * 2 : 0, Math.floor(w / 4))
-            const covered =
-              (picker && y < picker.top + picker.height) ||
-              (filterOpen && y < filterTop + filterHeight) ||
-              (helpOpen && y < help.top + help.height && iconRight > w - help.width - 1)
-            const row = {
-              width: w,
-              height: stride,
-              rowColor: colors[i]!,
-              below: colors[i + 1] ?? c.ui.background,
-            }
-            return (
-              <box
-                key={entry.path}
-                height={stride}
-                flexShrink={0}
-                {...pointer.hover(
-                  () => setHoverPath(entry.path),
-                  () => setHoverPath(undefined)
-                )}
-              >
-                <GraphicIcons.Provider value={graphics && !covered}>
-                  {entry.kind === 'folder' ? (
-                    <FolderRow {...row} entry={entry} onToggle={() => toggleFolder(entry.path)} />
-                  ) : (
-                    <FileRow
-                      {...row}
-                      file={entry.file}
-                      selected={entry === cursor}
-                      depth={treeView ? entry.depth : undefined}
-                      {...columns}
-                      onOpen={() => pick(entry.file, 'peek')}
+      <box height={space} flexDirection={sideBySide ? 'row' : 'column'}>
+        {!detail && (
+          <box width={listW} height={listH} overflow="hidden" onMouseScroll={scrollWheel(scrollList)}>
+            {displayed.map((entry, i) => {
+              // Kitty draws images separately from terminal text. Keep the
+              // covered rows in place but don't send images through the popup.
+              const y = headH + i * stride
+              const iconRight = 4 + Math.min(treeView ? entry.depth * 2 : 0, Math.floor(listW / 4))
+              const covered =
+                (picker && y < picker.top + picker.height) ||
+                (filterOpen && y < filterTop + filterHeight) ||
+                (helpOpen && y < help.top + help.height && iconRight > w - help.width - 1)
+              const row = {
+                width: listW,
+                height: stride,
+                rowColor: colors[i]!,
+                below: colors[i + 1] ?? c.ui.background,
+              }
+              return (
+                <box
+                  key={entry.path}
+                  height={stride}
+                  flexShrink={0}
+                  {...pointer.hover(
+                    () => setHoverPath(entry.path),
+                    () => setHoverPath(undefined)
+                  )}
+                >
+                  <GraphicIcons.Provider value={graphics && !covered}>
+                    {entry.kind === 'folder' ? (
+                      <FolderRow {...row} entry={entry} onToggle={() => toggleFolder(entry.path)} />
+                    ) : (
+                      <FileRow
+                        {...row}
+                        file={entry.file}
+                        selected={entry === cursor}
+                        depth={treeView ? entry.depth : undefined}
+                        {...columns}
+                        onOpen={() => pick(entry.file, 'peek')}
+                      />
+                    )}
+                  </GraphicIcons.Provider>
+                </box>
+              )
+            })}
+            {!files.length && (error || !treeView || !folded.has('')) && (
+              <box flexGrow={1} justifyContent="center" alignItems="center">
+                <text fg={error ? c.ui.error : c.ui.secondary}>
+                  {clip(error || (showAll ? 'No files' : '✓  Working tree clean'), listW - 2)}
+                </text>
+              </box>
+            )}
+          </box>
+        )}
+        {split && (
+          <PreviewDivider
+            key={direction}
+            columns={sideBySide}
+            length={sideBySide ? space : w}
+            onResize={resizeSplit}
+          />
+        )}
+        {showDiff && (
+          <box width={paneW} height={paneH} overflow="hidden">
+            {split && (
+              <GraphicIcons.Provider value={graphics && !coveredTitle}>
+                <box
+                  height={titleHeight}
+                  flexDirection="row"
+                  alignItems="center"
+                  paddingX={1}
+                  backgroundColor={c.ui.header}
+                >
+                  {fileTabs(paneW - (canSplitColumns ? 14 : 10))}
+                  {canSplitColumns && (
+                    <HeaderButton
+                      name={sideBySide ? 'rows' : 'columns'}
+                      tall={tallPreview}
+                      onPress={switchLayout}
+                      onHover={(over) =>
+                        setTabHint(over ? (sideBySide ? 'Stack panes' : 'Side by side') : '')
+                      }
                     />
                   )}
-                </GraphicIcons.Provider>
-              </box>
-            )
-          })}
-          {!files.length && (error || !treeView || !folded.has('')) && (
-            <box flexGrow={1} justifyContent="center" alignItems="center">
-              <text fg={error ? c.ui.error : c.ui.secondary}>
-                {clip(error || (showAll ? 'No files' : '✓  Working tree clean'), w - 2)}
-              </text>
-            </box>
-          )}
-        </box>
-      )}
-      {split && (
-        <GraphicIcons.Provider value={graphics && !coveredTitle}>
-          <PreviewDivider
-            width={w}
-            onResize={(y) => setSplitRatio(splitHeight(y - headH + 1) / space)}
-          />
-          <box
-            height={titleHeight}
-            flexDirection="row"
-            alignItems="center"
-            paddingX={1}
-            backgroundColor={c.ui.header}
-          >
-            {fileTabs(w - 10)}
-            <HeaderButton
-              name="expand"
-              tall={tallPreview}
-              onPress={() => pick(file, 'full')}
-              onHover={(over) => setTabHint(over ? 'Expand' : '')}
-            />
-            <HeaderButton
-              name="close"
-              tall={tallPreview}
-              onPress={back}
-              onHover={(over) => setTabHint(over ? 'Hide preview' : '')}
-            />
-          </box>
-          <box height={1} paddingX={1} flexDirection="row">
-            {modeBar || <text fg={c.ui.secondary}> File</text>}
-            <box flexGrow={1} />
-            {tabHint && hintRoom >= 6 && (
-              <text fg={c.ui.secondary}>{clip(tabHint, hintRoom, true) + '  '}</text>
+                  <HeaderButton
+                    name="expand"
+                    tall={tallPreview}
+                    onPress={() => pick(file, 'full')}
+                    onHover={(over) => setTabHint(over ? 'Expand' : '')}
+                  />
+                  <HeaderButton
+                    name="close"
+                    tall={tallPreview}
+                    onPress={back}
+                    onHover={(over) => setTabHint(over ? 'Hide preview' : '')}
+                  />
+                </box>
+                <box height={1} paddingX={1} flexDirection="row">
+                  {modeBar || <text fg={c.ui.secondary}> File</text>}
+                  <box flexGrow={1} />
+                  {tabHint && hintRoom >= 6 && (
+                    <text fg={c.ui.secondary}>{clip(tabHint, hintRoom, true) + '  '}</text>
+                  )}
+                  {splitRange && <text fg={c.ui.secondary}>{splitRange}</text>}
+                </box>
+                {inset > 0 && <box height={inset} />}
+              </GraphicIcons.Provider>
             )}
-            {splitRange && <text fg={c.ui.secondary}>{splitRange}</text>}
-          </box>
-          {inset > 0 && <box height={inset} />}
-        </GraphicIcons.Provider>
-      )}
 
-      {showDiff && showingImage && !coveredTitle && (
-        <ImagePreview picture={picture} width={w} height={previewH} />
-      )}
-      {showDiff && !showingImage && (
-        <box
-          height={previewH}
-          flexDirection="row"
-          overflow="hidden"
-          onMouseScroll={scrollWheel(moveDiff)}
-        >
-          <box width={previewWidth} height={previewH}>
-            {visible.map((line, i) =>
-              'parts' in line ? (
-                <MarkdownLine key={offset + i} line={line} onLink={followLink} onHint={setTabHint} />
-              ) : (
-                <PreviewLine
-                  plain={activeMode === 'file'}
-                  key={offset + i}
-                  line={line}
-                  width={previewWidth}
-                  pan={pan}
-                  digits={digits}
-                />
-              )
+            {showingImage && !coveredTitle && (
+              <ImagePreview picture={picture} width={paneW} height={previewH} />
+            )}
+            {!showingImage && (
+              <box
+                height={previewH}
+                flexDirection="row"
+                overflow="hidden"
+                onMouseScroll={scrollWheel(moveDiff)}
+              >
+                <box width={previewWidth} height={previewH}>
+                  {visible.map((line, i) =>
+                    'parts' in line ? (
+                      <MarkdownLine key={offset + i} line={line} onLink={followLink} onHint={setTabHint} />
+                    ) : (
+                      <PreviewLine
+                        plain={activeMode === 'file'}
+                        key={offset + i}
+                        line={line}
+                        width={previewWidth}
+                        pan={pan}
+                        digits={digits}
+                      />
+                    )
+                  )}
+                </box>
+                {scrollable && (
+                  <PreviewScrollbar
+                    height={previewH}
+                    total={lines.length}
+                    offset={offset}
+                    onSeek={setScroll}
+                  />
+                )}
+              </box>
             )}
           </box>
-          {scrollable && (
-            <PreviewScrollbar
-              height={previewH}
-              total={lines.length}
-              offset={offset}
-              onSeek={setScroll}
-            />
-          )}
-        </box>
-      )}
+        )}
+      </box>
       {(filterOpen || helpOpen || choices) && (
         <box
           position="absolute"

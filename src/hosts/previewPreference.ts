@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import type { SplitLayout } from '../tui/layout'
 import type { DisplayMode } from '../tui/preview'
 import type { PreviewMode } from '../core/review'
 
@@ -32,6 +33,19 @@ export function localPreviewPreference(stateHome = process.env.XDG_STATE_HOME) {
     }
   }
   return {
+    loadLayout(): SplitLayout {
+      return read(join(dir, 'preview-layout')) === 'columns' ? 'columns' : 'rows'
+    },
+    saveLayout(layout: SplitLayout) {
+      return write(join(dir, 'preview-layout'), layout)
+    },
+    loadRatio(layout: SplitLayout) {
+      const ratio = Number(read(join(dir, 'preview-' + layout)))
+      return ratio > 0 && ratio < 1 ? ratio : undefined
+    },
+    saveRatio(layout: SplitLayout, ratio: number) {
+      return write(join(dir, 'preview-' + layout), String(ratio))
+    },
     load(): PreviewMode {
       const mode = read(path)
       return mode === 'file' || mode === 'full' ? mode : 'diff'

@@ -107,6 +107,8 @@ export function iconPng(name: string, background = c.ui.background) {
 const actions = {
   refresh: '<path d="M20 10a8.2 8.2 0 1 0 0 4M20 4v6h-6"/>',
   help: '<circle cx="12" cy="12" r="8.2"/><path d="M9.7 9.65a2.38 2.38 0 0 1 4.65.7c0 1.85-2.35 1.95-2.35 3.25M12 16.45h.01"/>',
+  columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M11 4v16"/>',
+  rows: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/>',
   expand: '<path d="M14 4h6v6m0-6-6.5 6.5M10 20H4v-6m0 6 6.5-6.5"/>',
   close: '<path d="m5.5 5.5 13 13m0-13-13 13"/>',
 }
@@ -154,6 +156,8 @@ async function renderIcon(name: string, background: string) {
 const glyphs: Record<string, [string, string]> = {
   refresh: ['↻', c.ui.text],
   help: ['?', c.ui.text],
+  columns: ['◫', c.ui.text],
+  rows: ['⬒', c.ui.text],
   expand: ['⤢', c.ui.text],
   close: ['×', c.ui.text],
   folder: ['\u{f0256}', c.ui.text],

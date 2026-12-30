@@ -72,7 +72,7 @@ test('Seti file names take precedence over extensions and icon backgrounds follo
   expect(await iconPng('../outside')).toBeUndefined()
   expect(await iconPng('folder')).not.toEqual(await iconPng('openFolder'))
   for (const background of [palette.ui.background, palette.ui.hover, palette.ui.selection]) {
-    for (const name of ['folder', 'openFolder', 'refresh', 'help', 'typescript', 'react']) {
+    for (const name of ['folder', 'openFolder', 'refresh', 'help', 'columns', 'rows', 'typescript', 'react']) {
       const png = await iconPng(name, background)
       if (!png && ['typescript', 'react'].includes(name)) continue // Zed is optional.
       expect(png).toBeDefined()
@@ -196,6 +196,77 @@ test('an injected source can refresh the panel and unsubscribe on unmount', asyn
     })
   }
   expect(notify).toBeUndefined()
+})
+
+test('split layout and independent divider ratios survive resize and reopening', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'rex split-'))
+  const file = { path: 'sample.ts', code: '', state: 'clean' as const }
+  const source = {
+    snapshot: () => ({ branch: 'test', rows: [], allFiles: [file] }),
+    preview: () => Array.from({ length: 80 }, (_, i) => 'content ' + (i + 1)),
+  }
+  try {
+    for (const reopening of [false, true]) {
+      const preference = localPreviewPreference(home)
+      const view = await testRender(
+        <Panel source={source} previewPreference={preference} onClose={() => {}} />,
+        { width: 100, height: 36 }
+      )
+      const frame = () => view.captureCharFrame().split('\n')
+      const locate = (label: string) => {
+        const rows = frame()
+        const y = rows.findIndex((row) => row.includes(label))
+        if (y < 0) throw Error('Missing ' + label + '\n' + rows.join('\n'))
+        return { x: Bun.stringWidth(rows[y]!.split(label)[0]), y }
+      }
+      async function interact(fn: () => void | Promise<void>) {
+        await act(async () => { await fn() })
+        await act(async () => { await view.flush() })
+      }
+      const click = (label: string) => {
+        const { x, y } = locate(label)
+        return interact(() => view.mockMouse.click(x, y))
+      }
+      try {
+        await act(async () => { await view.flush() })
+        await click('sample.ts')
+        if (!reopening) {
+          await interact(() => view.mockMouse.drag(10, locate('━━━━━━').y, 10, 17))
+          expect(preference.loadRatio('rows')).toBeCloseTo(0.4)
+          await click('◫')
+          const { x, y } = locate('┃')
+          expect(x).toBe(37)
+          await interact(() => view.mockMouse.drag(x, y, 44, y + 2))
+          expect(preference.loadRatio('columns')).toBeCloseTo(0.45)
+        }
+        expect(locate('┃').x).toBe(44)
+        expect(locate('content 1').x).toBeGreaterThan(44)
+        await interact(() => view.mockMouse.scroll(68, 15, 'down'))
+        expect(frame().find((row) => row.includes('content'))).toContain('content 2')
+        await click('⤢')
+        expect(view.captureCharFrame()).not.toContain('┃')
+        await click('‹ Changes')
+        expect(locate('┃').x).toBe(44)
+        await interact(() => view.resize(57, 36))
+        expect(locate('┃').x).toBe(28)
+        expect(preference.loadRatio('columns')).toBeCloseTo(0.45)
+        await interact(() => view.resize(48, 36))
+        expect(locate('━━━━━━').y).toBe(17)
+        expect(preference.loadLayout()).toBe('columns')
+        await interact(() => view.resize(120, 46))
+        expect(locate('┃').x).toBe(53)
+        await click('⬒')
+        expect(locate('━━━━━━').y).toBe(21)
+        expect(preference.loadLayout()).toBe('rows')
+        await click('◫')
+        expect(locate('┃').x).toBe(53)
+      } finally {
+        await act(async () => { await view.dispose() })
+      }
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('reopening a panel restores the last explicit preview mode', async () => {
