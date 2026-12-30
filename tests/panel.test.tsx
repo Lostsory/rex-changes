@@ -7,6 +7,8 @@ import { act, useState } from 'react'
 import { ImageRenderable, RGBA, TextAttributes } from '@opentui/core'
 import { testRender } from '@opentui/react/test-utils'
 import { Panel } from '../src/tui/panel'
+import { markdownRows } from '../src/tui/markdown'
+import { resolveMarkdownLink } from '../src/core/markdownLink'
 import { fileIcon, GraphicIcons, Icon, iconPng } from '../src/tui/icons'
 import { palette } from '../src/theme/theme'
 import { menuEdges } from '../src/tui/menus'
@@ -224,6 +226,412 @@ test('reopening a panel restores the last explicit preview mode', async () => {
   }
 })
 
+test('Markdown wraps wide characters and tables, keeping source anchors and literal code', () => {
+  const text = [
+    '# 指南',
+    '',
+    '> **提示**和[链接](https://example.com)',
+    '',
+    '- [x] 完成',
+    '  - 第二层',
+    '',
+    '~~~ts',
+    'const value = "**literal**"',
+    '~~~',
+    '',
+    '| 项目 | 状态 | 详情 | 路径 |',
+    '| --- | --- | --- | --- |',
+    '| 设备 | 在线 | 中文内容自动换行测试 | /home |',
+    '',
+    '![说明](https://example.com/image)',
+  ].join('\n')
+  for (const width of [22, 64]) {
+    const rows = markdownRows(text, width)
+    const lines = rows.map((row) => row.parts.map((p) => p.text).join(''))
+    const display = lines.join('\n')
+    expect(lines.every((s) => Bun.stringWidth(s) <= width)).toBe(true)
+    expect(display).toContain('│ 提示和链接')
+    expect(display).toContain('☑ 完成\n  • 第二层')
+    expect(display).not.toContain('https://')
+    expect(display).toContain('[Image · 说明]')
+    expect(display).toContain('在线')
+    expect(display.includes('─┼─')).toBe(width === 64)
+    expect(rows.find((row) => row.parts.some((p) => p.text.includes('const value')))?.after).toBe(9)
+    expect(display.replace(/\n/g, '')).toContain('**literal**')
+    expect(rows.find((row) => row.parts.some((p) => p.text.includes('在线')))?.after).toBe(14)
+  }
+})
+
+test('Markdown preview switches independently of code, in split and expanded views', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'rex-markdown-'))
+  const preference = localPreviewPreference(home)
+  const rows = ['guide.MD', 'app.ts'].map((path) => ({ path, code: 'M', state: 'changed' as const }))
+  const source = {
+    snapshot: () => ({
+      branch: 'main',
+      rows,
+      allFiles: [{ path: 'readme.markdown', code: '', state: 'clean' as const }, ...rows],
+    }),
+    preview: (_file: unknown, mode: string) =>
+      mode === 'file'
+        ? ['# **Overview**', '', '- Entry', ...Array(60).fill('Body')]
+        : ['@@ -1 +1 @@', '-before', '+after'],
+  }
+  const view = await testRender(
+    <Panel source={source} previewPreference={preference} onClose={() => {}} />,
+    { width: 64, height: 36 }
+  )
+  const frame = () => view.captureCharFrame()
+  async function interact(fn: () => void | Promise<void>) {
+    await act(async () => {
+      await fn()
+    })
+    await act(async () => {
+      await view.flush()
+    })
+  }
+  const key = (s: string) => interact(() => view.mockInput.pressKey(s))
+  const click = (label: string) =>
+    interact(() => {
+      const lines = frame().split('\n')
+      const y = lines.findIndex((s) => s.includes(label))
+      return view.mockMouse.click(lines[y]!.indexOf(label), y)
+    })
+  try {
+    await act(async () => {
+      await view.flush()
+    })
+    await click('readme.markdown')
+    expect(frame()).toContain('File  Preview')
+    expect(frame()).toContain('• Entry')
+    expect(frame()).not.toContain('# **Overview**')
+    await key('1')
+    expect(frame()).toContain('# **Overview**')
+    await click('Preview')
+    expect(localPreviewPreference(home).loadMarkdown()).toBe('markdown')
+    await click('guide.MD')
+    expect(frame()).toContain('File  Diff  Full Diff  Preview')
+    expect(frame()).toContain('• Entry')
+    await key('RETURN')
+    await key('3')
+    expect(frame()).toContain('+ after')
+    expect(preference.load()).toBe('diff')
+    await interact(() => view.resize(28, 18))
+    expect(frame()).toContain('Full  MD')
+    await key('4')
+    expect(frame()).toContain('• Entry')
+    await interact(() => view.resize(64, 36))
+    await click('‹ Changes')
+    await click('app.ts')
+    expect(frame()).not.toContain('Preview')
+    expect(frame()).toContain('3 lines')
+    await key('4')
+    expect(frame()).toContain('+ after')
+    await click('guide.MD')
+    expect(frame()).toContain('• Entry')
+  } finally {
+    await act(async () => {
+      await view.dispose()
+    })
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('Markdown links stay in the repository and use only supported destinations', () => {
+  const all = ['README.md', 'docs/README.md', 'docs/中文 说明.md', 'src/file.ts'].map((path) => ({
+    path,
+    state: 'clean' as const,
+    code: '',
+  }))
+  const resolve = (href: string) => resolveMarkdownLink('docs/README.md', href, all)
+  expect(resolve('#章节')).toMatchObject({ kind: 'file', file: all[1], fragment: '章节' })
+  expect(resolve('/docs/')).toMatchObject({ kind: 'file', file: all[1] })
+  expect(resolve('../src/')).toEqual({ kind: 'folder', path: 'src/' })
+  expect(resolve('中文%20说明.md?x=42#%E5%9B%BE')).toMatchObject({
+    kind: 'file',
+    file: all[2],
+    fragment: '图',
+  })
+  expect(resolve('../src/file.ts#L20')).toMatchObject({ kind: 'file', file: all[3], fragment: 'L20' })
+  for (const bad of [
+    '../../README.md',
+    '../%2E%2E/README.md',
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    '//other.com',
+    'missing.md',
+    '%zz',
+  ])
+    expect(resolve(bad).kind).toBe('error')
+})
+
+test('Markdown link clicks open or reuse tabs, jump to headings and preserve the source position', async () => {
+  const start = { path: 'mobile/README.md', state: 'changed' as const, code: 'M' }
+  const target = { path: 'docs/中文 说明.md', state: 'clean' as const, code: '' }
+  const opened: string[] = []
+  const source = {
+    snapshot: () => ({ branch: 'main', rows: [start], allFiles: [start, target] }),
+    preview: (file: { path: string }) =>
+      file.path === start.path
+        ? [
+            '# Intro',
+            '',
+            '中文前缀 [**看文档**](<../docs/中文 说明.md#安装-指南>) 和 [网站](https://example.org/guide)',
+            '[同页](#结尾)',
+            ...Array(30).fill('body'),
+            '',
+            '## 结尾',
+            ...Array(16).fill('tail'),
+          ]
+        : [
+            '# Destination',
+            '',
+            ...Array(22).fill('lead'),
+            '',
+            '## 安装 指南',
+            '',
+            'target body',
+            ...Array(30).fill('end'),
+          ],
+  }
+  const view = await testRender(
+    <Panel
+      source={source}
+      initialPath={start.path}
+      onClose={() => {}}
+      openWebLink={async (url) => {
+        opened.push(url)
+        return true
+      }}
+    />,
+    { width: 72, height: 38 }
+  )
+  const frame = () => view.captureCharFrame().split('\n')
+  async function interact(fn: () => void | Promise<void>) {
+    await act(async () => {
+      await fn()
+    })
+    await act(async () => {
+      await view.flush()
+    })
+  }
+  const key = (s: string) => interact(() => view.mockInput.pressKey(s))
+  const hit = (s: string, delta = 0) =>
+    interact(() => {
+      const y = frame().findIndex((row) => row.includes(s))
+      if (y < 0) throw Error('Missing ' + s + ' in ' + frame().join('\n'))
+      const row = frame()[y]!
+      return view.mockMouse.click(Bun.stringWidth(row.slice(0, row.indexOf(s))) + delta, y)
+    })
+  try {
+    await act(async () => {
+      await view.flush()
+    })
+    await key('f')
+    await key(' ')
+    await key('4')
+    await interact(() => view.mockMouse.scroll(12, 35, 'down'))
+    await hit('中文前缀')
+    expect(opened).toEqual([])
+    await hit('网站', 1)
+    expect(opened).toEqual(['https://example.org/guide'])
+    await hit('看文档', 3)
+    expect(view.captureCharFrame()).toContain('All files')
+    expect(view.captureCharFrame()).toContain('安装 指南')
+    expect(view.captureCharFrame()).toContain('target body')
+    expect(view.captureCharFrame()).not.toContain('lead')
+    await hit('README.md ×')
+    expect(view.captureCharFrame()).toMatch(/2–\d+ \/ /)
+    await hit('看文档')
+    expect(
+      frame()
+        .find((row) => row.includes('⤢'))
+        ?.match(/中文 说明.md/g)
+    ).toHaveLength(1)
+    await key('w')
+    await key('RETURN')
+    await hit('同页')
+    expect(view.captureCharFrame()).toContain('结尾')
+    expect(view.captureCharFrame()).not.toContain('Intro')
+  } finally {
+    await act(async () => {
+      await view.dispose()
+    })
+  }
+})
+
+test('file tabs append once, restore independent positions and close without hiding other files', async () => {
+  const rows = ['one/src/demo.ts', 'two/src/demo.ts', 'third.ts'].map((path) => ({
+    path,
+    code: 'M',
+    state: 'changed' as const,
+  }))
+  const source = {
+    snapshot: () => ({ branch: 'main', rows, allFiles: rows }),
+    preview: (file: { path: string }, mode: string) =>
+      mode === 'file'
+        ? Array.from({ length: 65 }, (_, i) => file.path + ' line ' + (i + 1))
+        : ['@@ -1 +1 @@', '-before', '+after ' + file.path],
+  }
+  const view = await testRender(<Panel source={source} onClose={() => {}} />, { width: 90, height: 42 })
+  const frame = () => view.captureCharFrame().split('\n')
+  const header = () => frame().findIndex((row) => row.includes('⤢'))
+  const tabs = () => frame()[header()]!
+  async function interact(fn: () => void | Promise<void>) {
+    await act(async () => {
+      await fn()
+    })
+    await act(async () => {
+      await view.flush()
+    })
+  }
+  const key = (s: string) => interact(() => view.mockInput.pressKey(s))
+  const click = (s: string, y = frame().findIndex((row) => row.includes(s))) =>
+    interact(() => {
+      const row = frame()[y]!
+      const x = row.indexOf(s)
+      if (x < 0) throw Error('Missing ' + s + ' in ' + row)
+      return view.mockMouse.click(Bun.stringWidth(row.slice(0, x)), y)
+    })
+  try {
+    await act(async () => {
+      await view.flush()
+    })
+    await click('demo.ts')
+    await key('1')
+    await interact(() => view.mockMouse.scroll(15, header() + 6, 'down'))
+    expect(tabs()).not.toContain('/ 65')
+    const status = () => frame().find((row) => row.includes('File  Diff  Full Diff'))
+    expect(status()).toMatch(/2–\d+ \/ 65/)
+    await click('demo.ts', frame().findIndex((row) => row.includes('two/src')) + 2)
+    expect(tabs()).toMatch(/one\/src\/demo.ts.*two\/src\/demo.ts/)
+    expect(status()).toMatch(/1–\d+ \/ 65/)
+    await key('2')
+    await click('third.ts')
+    await click('third.ts')
+    expect(tabs().match(/third.ts/g)).toHaveLength(1)
+    await click('one/src/demo.ts', header())
+    expect(status()).toMatch(/2–\d+ \/ 65/)
+    expect(view.captureCharFrame()).toContain('one/src/demo.ts line 2')
+    await click('×', header())
+    expect(tabs()).not.toContain('one/src')
+    expect(view.captureCharFrame()).toContain('+ after two/src/demo.ts')
+    await interact(() => view.resize(28, 30))
+    expect(tabs()).toContain('›')
+    const wheel = (direction: 'left' | 'right' | 'up' | 'down', alt = false) =>
+      interact(() => view.mockMouse.scroll(9, header(), direction, { modifiers: { alt } }))
+    const first = tabs()
+    await wheel('right')
+    expect(tabs()).not.toEqual(first)
+    expect(view.captureCharFrame()).toContain('+ after two/src/demo.ts')
+    await wheel('left')
+    expect(tabs()).toEqual(first)
+    // Rex can forward a horizontal swipe with the Option modifier still set.
+    await wheel('right', true)
+    expect(tabs()).not.toEqual(first)
+    await wheel('left', true)
+    expect(tabs()).toEqual(first)
+    expect(view.captureCharFrame()).toContain('+ after two/src/demo.ts')
+    await wheel('right')
+    await click('‹', header())
+    expect(tabs()).toEqual(first)
+    await wheel('right')
+    await wheel('right')
+    expect(tabs().match(/×/g)).toHaveLength(1)
+    for (let i = 0; i < 5; i++) await wheel('down')
+    expect(tabs()).toContain('third.ts')
+    expect(tabs()).not.toContain('›')
+    expect(view.captureCharFrame()).toContain('+ after two/src/demo.ts')
+    await key('r')
+    expect(tabs()).toContain('third.ts')
+    for (let i = 0; i < 5; i++) await wheel('up')
+    expect(tabs()).toEqual(first)
+    await click('›', header())
+    expect(view.captureCharFrame()).toContain('+ after third.ts')
+    await click('‹', header())
+    expect(view.captureCharFrame()).toContain('+ after two/src/demo.ts')
+    await key('w')
+    expect(view.captureCharFrame()).toContain('+ after third.ts')
+    await key('w')
+    expect(header()).toBe(-1)
+  } finally {
+    await act(async () => {
+      await view.dispose()
+    })
+  }
+})
+
+test('large trees expand one level without moving the clicked folder or the preview', async () => {
+  const paths = [
+    '.agents/skills/agy/SKILL.md',
+    '.agents/skills/review/SKILL.md',
+    '.claude/skills/agy',
+    'mobile/modules/ios/index.swift',
+    ...Array.from({ length: 80 }, (_, i) => 'mobile/file-' + i + '.ts'),
+    'README.md',
+  ]
+  const allFiles = paths.map((path) => ({ path, code: '', state: 'clean' as const }))
+  const source = {
+    projectName: 'demo-app',
+    snapshot: () => ({ branch: 'main', rows: [], allFiles }),
+    preview: () => ['preview content'],
+  }
+  const view = await testRender(<Panel source={source} onClose={() => {}} />, { width: 68, height: 84 })
+  const frame = () => view.captureCharFrame()
+  const row = (name: string) =>
+    frame()
+      .split('\n')
+      .findIndex((line) => line.includes(name))
+  async function interact(fn: () => void | Promise<void>) {
+    await act(async () => {
+      await fn()
+    })
+    await act(async () => {
+      await view.flush()
+    })
+  }
+  const click = (name: string) => interact(() => view.mockMouse.click(8, row(name)))
+  try {
+    await act(async () => {
+      await view.flush()
+    })
+    expect(frame()).not.toContain('SKILL.md')
+    expect(frame()).not.toContain('file-0.ts')
+    const first = row('.agents/skills')
+    expect(first).toBe(row('All files') + 4)
+    for (const name of ['.agents/skills', '.claude/skills', 'mobile']) {
+      const y = row(name)
+      expect(y).toBeGreaterThanOrEqual(first)
+      await click(name)
+      expect(row(name)).toBe(y)
+      expect(row(name === 'mobile' ? 'modules/ios' : 'agy')).toBe(y + 2)
+      expect(frame()).not.toContain('SKILL.md')
+      expect(frame()).not.toContain('index.swift')
+      await interact(() => view.mockInput.pressKey(' '))
+      expect(row(name)).toBe(y)
+      expect(frame()).not.toContain('agy')
+      expect(frame()).not.toContain('modules/ios')
+    }
+    await click('README.md')
+    const preview = row('preview content')
+    expect(preview).toBeGreaterThan(row('mobile'))
+    await click('mobile')
+    expect(row('preview content')).toBe(preview)
+    expect(row('file-0.ts')).toBe(row('mobile') + 4)
+    const fileY = row('file-0.ts')
+    await interact(() => view.mockMouse.scroll(8, fileY, 'down'))
+    expect(row('file-1.ts')).toBe(fileY)
+    await interact(() => view.mockMouse.scroll(8, fileY, 'up'))
+    expect(row('file-0.ts')).toBe(fileY)
+    await click('mobile')
+    expect(row('preview content')).toBe(preview)
+  } finally {
+    await act(async () => {
+      await view.dispose()
+    })
+  }
+})
+
 test('Rex-sized panel: read-only review, filters, preview, diff and resize', async () => {
   const dir = execFileSync('sh', [import.meta.dir + '/../scripts/demo.sh'], { encoding: 'utf8' }).trim()
   const index = () => execFileSync('git', ['-C', dir, 'ls-files', '--stage'], { encoding: 'utf8' })
@@ -343,7 +751,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(locate('Changed')).toEqual({ x: all.x, y: all.y + 2 })
     expect(frame()).not.toMatch(/staged/i)
     const popupLines = frame().split('\n')
-    expect(popupLines[all.y - 1]?.trim()).toBe('╭' + '─'.repeat(14) + '╮')
+    expect(popupLines[all.y - 1]?.slice(1, 17)).toBe('╭' + '─'.repeat(14) + '╮')
     expect(popupLines[all.y]?.slice(1, 17)).toBe('│ All files 18 │')
     expect(popupLines[all.y + 2]?.slice(1, 17)).toBe('│ Changed   13 │')
     expect(popupLines[all.y + 3]?.slice(1, 17)).toBe('╰' + '─'.repeat(14) + '╯')
@@ -388,7 +796,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(frame()).toContain('/ 246')
     for (const changed of ['Avatar.tsx', 'LegacyAlert.tsx', 'Tag.tsx', 'Badge.tsx']) {
       await click(changed)
-      expect(frame()).toContain('Hide File')
+      expect(frame()).toContain(changed === 'Tag.tsx' ? 'Hide Diff' : 'Hide File')
       expect(frame()).toContain('Full Diff')
     }
     await press('3')
@@ -396,7 +804,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(frame()).toContain('Hide File')
     expect(frame()).not.toContain('Full Diff')
     await click('notifications.ts')
-    expect(frame()).toContain('/ 306')
+    expect(frame()).toContain('/ 246')
     await press('2')
     await click('Full Diff')
     expect(frame()).toContain('audioMessage:')
@@ -429,7 +837,15 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
         )
     expect(handle()).toBe(track.y)
     await interact(() => mockMouse.scroll(22, track.y + 4, 'down'))
+    expect(frame()).toContain('2–' + (101 - track.y) + ' / 248')
     expect(frame()).not.toContain('export const notificationRules')
+    const divider = locate('━━━━━━').y
+    await interact(() => mockMouse.drag(2, divider, 16, divider - 8))
+    expect(locate('━━━━━━').y).toBe(divider - 8)
+    expect(locate('▐').y).toBe(track.y - 8)
+    expect(frame()).toContain('2–' + (109 - track.y) + ' / 248')
+    await interact(() => mockMouse.drag(63, divider - 8, 63, divider))
+    expect(locate('▐').y).toBe(track.y)
     await interact(() => mockMouse.click(track.x + 1, 99))
     expect(frame()).toContain('dailyDigest')
     expect(frame()).toContain('248 / 248')
@@ -442,7 +858,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(frame()).not.toContain('export const notificationRules')
     expect(handle()).toBeGreaterThan(track.y)
     await click('⤢')
-    expect(frame()).toContain('notifications/src/settings/notifications.ts')
+    expect(frame().split('\n')[locate('‹ Changes').y]).toContain('notifications.ts')
     expect(frame()).not.toContain('export const notificationRules')
     await press('1')
     expect(frame()).toContain('/ 246')
@@ -457,14 +873,11 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(frame()).toContain('export const notificationRules')
     await click('defaults.ts')
     expect(frame()).not.toContain('▐')
-    const title = locate('src/settings/defaults.ts')
+    const title = locate('⤢')
     const code = locate('export const defaultTimeout')
-    expect(code.y - title.y).toBe(3)
+    expect(code.y - title.y).toBe(4)
     expect(frame().split('\n')[code.y]).toMatch(/^ +1 │  export const defaultTimeout/)
     const titleSpans = view.captureSpans().lines[title.y]!.spans
-    expect(titleSpans.find((s) => s.text.includes('src/settings/'))?.fg.toInts()).toEqual(
-      RGBA.fromHex(palette.ui.secondary).toInts()
-    )
     expect(
       titleSpans.find((s) => s.text.includes('defaults.ts'))!.attributes & TextAttributes.BOLD
     ).toBeTruthy()
@@ -475,7 +888,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     await interact(() => mockMouse.click(expand.x, expand.y - 1))
     expect(frame()).toContain('‹ Changes')
     await click('‹ Changes')
-    const close = locate('×')
+    const close = { x: expand.x + 4, y: expand.y }
     await interact(() => mockMouse.click(close.x, close.y + 1))
     expect(frame()).toContain('View File')
     await click('README.md')
@@ -552,7 +965,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expectHighlight(firstRow, palette.ui.selection)
     expect(frame()).toContain('Hide Diff')
     await interact(() => view.resize(64, 93))
-    expect(locate('colors.ts').y - locate('assets').y).toBe(1)
+    expect(locate('colors.ts').y - locate('assets').y).toBe(2)
     expect(frame().split('\n')[locate('assets').y]?.includes('•')).toBe(palette.folders.showDot)
     await interact(() => view.resize(64, 100))
     expect(locate('colors.ts').y - locate('assets').y).toBe(2)
@@ -577,7 +990,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(index()).toBe(before)
     expect(frame()).toContain('Hide Diff')
     expect(frame()).toContain('Hide Diff')
-    await click('×')
+    await interact(() => mockMouse.click(locate('⤢').x + 4, locate('⤢').y))
     expect(frame()).toContain('View Diff')
     const anchor = locate('assets')
     await interact(() => mockMouse.click(locate('?').x + 2, headerY - 1))
@@ -609,7 +1022,12 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(frame()).toContain('…')
     expect(locate('⤢').y).toBe(locate('×').y)
     expect(frame()).toContain('theme.ts')
+    await interact(() => mockMouse.drag(12, locate('━━━━━━').y, 12, 0))
+    expect(locate('━━━━━━').y).toBe(6)
+    await interact(() => mockMouse.drag(12, locate('━━━━━━').y, 12, 15))
+    expect(locate('━━━━━━').y).toBe(9)
     await interact(() => view.resize(48, 23))
+    expect(locate('━━━━━━').y).toBe(13)
     await click('Hide Diff')
     await interact(() => view.resize(28, 8))
     expect(locate('↻').y).toBe(locate('notifications  (18)').y)
@@ -640,13 +1058,13 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     await click('All files')
     expect(frame()).toContain('│ Changed   126 │')
     await click('All files')
-    expect(locate('guide.md').y - locate('colors.ts').y).toBe(2)
+    expect(locate('guide.md').y - locate('colors.ts').y).toBe(4)
     await press('END')
     expect(projectLabel().trimEnd()).toEndWith('notifications')
     await press('HOME')
     await press('v')
     expect(projectLabel().trimEnd()).not.toEndWith('notifications')
-    expect(locate('guide.md').y - locate('colors.ts').y).toBe(1)
+    expect(locate('guide.md').y - locate('colors.ts').y).toBe(2)
     await press('END')
     await click('sound.ts')
     expect(frame()).toContain('export const sound')
@@ -665,5 +1083,112 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     })
     rmSync(dir, { recursive: true, force: true })
     rmdirSync(dirname(dir))
+  }
+})
+
+test('image tabs render local Markdown targets, SVG source, binary diffs and broken files', async () => {
+  const doc = { path: 'notes.md', state: 'clean' as const, code: '' }
+  const shot = { path: 'shot.png', state: 'changed' as const, code: 'M', note: 'binary' }
+  const icon = { ...doc, path: 'icon.svg' }
+  const invalid = { ...doc, path: 'bad.png' }
+  const png = await sharp({ create: { width: 80, height: 120, channels: 4, background: '#274e87' } })
+    .png()
+    .toBuffer()
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25"><rect width="5" height="25"/></svg>'
+  const source = {
+    snapshot: () => ({ branch: 'main', allFiles: [doc, shot, icon, invalid], rows: [shot] }),
+    preview: (file: { path: string }) =>
+      file.path === doc.path
+        ? ['![截图](shot.png)']
+        : file.path === icon.path
+        ? [svg]
+        : ['Binary files differ'],
+    image: async (file: { path: string }, previous?: string) =>
+      previous === file.path
+        ? undefined
+        : {
+            version: file.path,
+            bytes: file.path === shot.path ? png : Buffer.from(file.path === icon.path ? svg : 'bad'),
+          },
+  }
+  const view = await testRender(<Panel source={source} initialPath={doc.path} onClose={() => {}} />, {
+    width: 80,
+    height: 42,
+  })
+  const frame = () => view.captureCharFrame()
+  async function interact(fn: () => void | Promise<void>) {
+    await act(async () => {
+      await fn()
+    })
+    await act(async () => {
+      await view.flush()
+    })
+  }
+  const key = (s: string) => interact(() => view.mockInput.pressKey(s))
+  const hit = (s: string) =>
+    interact(() => {
+      const lines = frame().split('\n')
+      const y = lines.findIndex((line) => line.includes(s))
+      if (y < 0) throw Error('Missing ' + s + ' in ' + frame())
+      const row = lines[y]!
+      return view.mockMouse.click(Bun.stringWidth(row.slice(0, row.indexOf(s))) + 1, y)
+    })
+  async function waitFor(label: string) {
+    for (let i = 0; i < 60 && !frame().includes(label); i++) await interact(() => Bun.sleep(15))
+    expect(frame()).toContain(label)
+  }
+  async function rendered() {
+    const node = view.renderer.root.findDescendantById('file-image')
+    if (!(node instanceof ImageRenderable)) throw Error('Missing image')
+    await node.loadPromise
+    expect(node.fit).toBe('fit')
+    expect(node.image).toBeTruthy()
+    return node.image!
+  }
+  try {
+    await interact(() => {})
+    await key(' ')
+    await hit('Image ·')
+    await waitFor('80×120')
+    expect(frame()).toContain('Diff  Image')
+    expect((await rendered()).height).toBe(120)
+    const dividerY = () =>
+      frame()
+        .split('\n')
+        .findIndex((row) => row.includes('━━━━━━'))
+    const originalY = dividerY()
+    const imageHeight = () => view.renderer.root.findDescendantById('file-image')!.height
+    const before = imageHeight()
+    await interact(() => view.mockMouse.drag(40, originalY, 40, originalY - 5))
+    expect(dividerY()).toBe(originalY - 5)
+    expect(imageHeight()).toBe(before + 5)
+    await key('RETURN')
+    expect(dividerY()).toBe(-1)
+    expect(frame()).not.toContain('All files')
+    expect((await rendered()).width).toBe(80)
+    await key('RETURN')
+    expect(dividerY()).toBe(originalY - 5)
+    await key('2')
+    expect(frame()).toContain('Binary files differ')
+    await key('4')
+    await waitFor('80×120')
+    await hit('icon.svg')
+    await waitFor('25×25')
+    expect(dividerY()).toBe(originalY - 5)
+    expect(frame()).toContain('File  Image')
+    expect((await rendered()).width).toBeGreaterThan(25)
+    await key('1')
+    expect(frame()).toContain('<svg')
+    await hit('bad.png')
+    await waitFor('Image unavailable')
+    expect(view.renderer.root.findDescendantById('file-image')).toBeFalsy()
+    await hit('shot.png')
+    await waitFor('80×120')
+    expect((await rendered()).height).toBe(120)
+  } finally {
+    await act(async () => {
+      await view.dispose()
+    })
   }
 })

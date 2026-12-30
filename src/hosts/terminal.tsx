@@ -5,6 +5,13 @@ import { palette as c } from '../theme/theme'
 import { Panel } from '../tui/panel'
 import { localPreviewPreference } from './previewPreference'
 
+async function openWebLink(url: string) {
+  const rex = process.env.REX_BLOCK && Bun.which('rex')
+  const command = rex ? [rex, 'open'] : [process.platform === 'darwin' ? 'open' : 'xdg-open']
+  const child = Bun.spawn([...command, url], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  return (await child.exited) === 0
+}
+
 export async function startPanel(directory?: string, initialPath?: string) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('Open Changes inside a terminal.')
   const source = openRepository(directory)
@@ -19,6 +26,7 @@ export async function startPanel(directory?: string, initialPath?: string) {
   createRoot(renderer).render(
     <Panel
       source={source}
+      openWebLink={openWebLink}
       initialPath={initialPath}
       previewPreference={localPreviewPreference()}
       onClose={() => renderer.destroy()}

@@ -21,6 +21,11 @@ export interface ReviewSource {
   snapshot(): WorkingTree
   // File returns plain lines. Diff and Full return unified patches.
   preview(file: FileChange, mode: PreviewMode, context: number): string[]
+  // Return undefined if the supplied version is still current.
+  image?(
+    file: FileChange,
+    previous?: string
+  ): Promise<{ version: string; bytes: Uint8Array } | undefined>
   subscribe?(refresh: () => void): () => void
 }
 

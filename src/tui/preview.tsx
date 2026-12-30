@@ -1,29 +1,50 @@
 import { TextAttributes as Attr, type MouseEvent } from '@opentui/core'
-import { useRef, useState } from 'react'
+import { useRenderer } from '@opentui/react'
+import { useEffect, useRef, useState } from 'react'
 import { clean, type Line } from '../core/diff'
 import type { PreviewMode } from '../core/review'
 import { palette as c } from '../theme/theme'
-import { Button, HeaderButton, type Action } from './controls'
-import { Icon, fileIcon } from './icons'
+import { Button } from './controls'
 import { clamp, clip } from './layout'
+
+export type DisplayMode = PreviewMode | 'markdown' | 'image'
+
+export function previewTabs(
+  changed: boolean,
+  markdown: boolean,
+  width: number,
+  mode: DisplayMode,
+  image?: 'svg' | 'raster'
+) {
+  const compact = (markdown || image) && changed && width < 32
+  const tabs: [DisplayMode, string][] = []
+  if (image !== 'raster') tabs.push(['file', ' File '])
+  if (changed) tabs.push(['diff', ' Diff '])
+  if (changed && image !== 'raster') tabs.push(['full', compact ? ' Full ' : ' Full Diff '])
+  if (markdown) tabs.push(['markdown', compact ? ' MD ' : ' Preview '])
+  if (image) tabs.push(['image', ' Image '])
+  const labels = tabs.reduce((n, [, label]) => n + label.length, 0)
+  const contextVisible = mode === 'diff' && image !== 'raster' && width >= labels + 17
+  return { tabs, contextVisible, width: labels + (contextVisible ? 16 : 0) }
+}
 
 export function PreviewModes({
   mode,
   context,
-  width,
+  layout,
   onChange,
 }: {
-  mode: PreviewMode
+  mode: DisplayMode
   context: number
-  width: number
-  onChange: (mode: PreviewMode, context: number) => void
+  layout: ReturnType<typeof previewTabs>
+  onChange: (mode: DisplayMode, context: number) => void
 }) {
   return (
     <box height={1} flexDirection="row" flexShrink={0}>
-      <Button label=" File " active={mode === 'file'} onPress={() => onChange('file', context)} />
-      <Button label=" Diff " active={mode === 'diff'} onPress={() => onChange('diff', context)} />
-      <Button label=" Full Diff " active={mode === 'full'} onPress={() => onChange('full', context)} />
-      {mode === 'diff' && width >= 40 && (
+      {layout.tabs.map(([id, label]) => (
+        <Button key={id} label={label} active={mode === id} onPress={() => onChange(id, context)} />
+      ))}
+      {layout.contextVisible && (
         <box height={1} flexDirection="row" paddingLeft={2}>
           <Button label=" − " onPress={() => onChange(mode, context - 1)} />
           <text fg={c.ui.secondary}>{context + (context === 1 ? ' line' : ' lines')}</text>
@@ -47,55 +68,45 @@ export function PreviewTitle({ path, width }: { path: string; width: number }) {
   )
 }
 
-export function PreviewHeader({
-  path,
-  range,
-  width,
-  tall,
-  onExpand,
-  onClose,
-}: {
-  path: string
-  range: string
-  width: number
-  tall: boolean
-  onExpand: Action
-  onClose: Action
-}) {
-  const [hint, setHint] = useState('')
-  const icon = width >= 36
-  // Leave the filename and both controls in place when showing the hover label.
-  const room = width - 3 - (icon ? 3 : 0) - 8
-  const info = hint || range
-  const hintWidth = info && Bun.stringWidth(clean(path)) + info.length + 2 <= room ? info.length + 1 : 0
+export function PreviewDivider({ width, onResize }: { width: number; onResize: (y: number) => void }) {
+  const renderer = useRenderer()
+  const [hover, setHover] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const active = hover || dragging
+  useEffect(() => {
+    if (!active) return
+    renderer.setMousePointer('ns-resize')
+    return () => renderer.setMousePointer('auto')
+  }, [renderer, active])
+
+  const grip = Math.min(6, width)
+  const left = Math.floor((width - grip) / 2)
   return (
     <box
-      height={tall ? 3 : 1}
-      flexDirection="row"
-      alignItems="center"
-      backgroundColor={c.ui.header}
-      paddingLeft={2}
-      paddingRight={1}
+      height={1}
+      width={width}
+      flexShrink={0}
+      onMouseOver={() => setHover(true)}
+      onMouseOut={() => setHover(false)}
+      onMouseDown={(e) => {
+        if (e.button !== 0) return
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onMouseDrag={(e) => {
+        if (e.button === 0) onResize(e.y)
+      }}
+      onMouseDragEnd={(e) => {
+        onResize(e.y)
+        setDragging(false)
+      }}
+      onMouseUp={() => setDragging(false)}
     >
-      {icon && (
-        <box width={3} height={1}>
-          <Icon name={fileIcon(path)} background={c.ui.header} />
-        </box>
-      )}
-      <PreviewTitle path={path} width={room - hintWidth} />
-      {hintWidth > 0 && <text fg={c.ui.secondary}>{info + ' '}</text>}
-      <HeaderButton
-        name="expand"
-        tall={tall}
-        onPress={onExpand}
-        onHover={(over) => setHint(over ? 'Expand' : '')}
-      />
-      <HeaderButton
-        name="close"
-        tall={tall}
-        onPress={onClose}
-        onHover={(over) => setHint(over ? 'Close' : '')}
-      />
+      <text height={1} selectable={false} fg={active ? c.ui.accent : c.diff.divider}>
+        {'─'.repeat(left)}
+        <span fg={active ? c.ui.accent : c.diff.scrollThumb}>{'━'.repeat(grip)}</span>
+        {'─'.repeat(width - left - grip)}
+      </text>
     </box>
   )
 }

@@ -83,8 +83,10 @@ const shortcuts = [
   ['Expand preview', 'Enter'],
   ['Toggle preview', 'Space'],
   ['Back', 'Esc'],
-  ['Preview mode', '1 2 3'],
+  ['Preview mode', '1 2 3 4'],
   ['Context lines', '[ ]'],
+  ['Switch tabs', '{ }'],
+  ['Close tab', 'W'],
   ['Cycle filters', 'Tab'],
   ['All / changed', 'F'],
   ['Tree / list', 'V'],
@@ -96,8 +98,11 @@ export function shortcutLayout(w: number, h: number) {
   const top = h >= 24 ? 3 : 1
   const width = Math.min(32, w - 2)
   const available = h - top
-  const items =
-    available >= shortcuts.length + 2 ? shortcuts : shortcuts.filter((_, i) => i !== 4 && i !== 5)
+  const items = shortcuts.filter((_, i) => {
+    if (i === 4 || i === 5) return available >= shortcuts.length + 2
+    if (i === 6 || i === 7) return available >= shortcuts.length
+    return true
+  })
   const minimum = items.length + 2
   const title = available > minimum
   const grouped = available >= minimum + 4

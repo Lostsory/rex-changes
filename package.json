@@ -10,6 +10,7 @@
   "dependencies": {
     "@opentui/core": "0.9.19",
     "@opentui/react": "0.9.19",
+    "marked": "15.0.12",
     "react": "19",
     "sharp": "0.34.5"
   },

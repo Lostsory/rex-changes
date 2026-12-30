@@ -28,6 +28,29 @@ function init(empty=false) {
 }
 afterEach(() => { if (dir) rmSync(dir,{recursive:true, force:true}); dir = undefined })
 
+test('image bytes follow working tree changes, skip unchanged versions and fall back to HEAD on deletion', async () => {
+  init()
+  const name = '截图 1.png'
+  const original = Buffer.from([137,80,78,71,0,255,1])
+  write(name,original)
+  git('add',name)
+  git('commit','-qm','image')
+  const source = openRepository(dir)
+  const clean = source.snapshot().allFiles.find(f => f.path === name)
+  const image = await source.image(clean)
+  expect(image.bytes).toEqual(original)
+  expect(await source.image(clean,image.version)).toBeUndefined()
+  const changed = Buffer.from([0,255,0,128])
+  write(name,changed)
+  const current = await source.image(row(name),image.version)
+  expect(current.bytes).toEqual(changed)
+  expect(await source.image(row(name),current.version)).toBeUndefined()
+  unlinkSync(file(name))
+  expect((await source.image(row(name))).bytes).toEqual(original)
+  symlinkSync(file('a'),file(name))
+  await expect(source.image(row(name))).rejects.toThrow()
+})
+
 test('all files include clean paths and changes once, with no ignored or unrelated files', () => {
   init()
   mkdirSync(file('src/空 目录'), {recursive:true})

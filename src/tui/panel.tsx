@@ -10,10 +10,22 @@ import {
   type ReviewSource,
 } from '../core/review'
 import { clean } from '../core/diff'
+import { resolveMarkdownLink, headingSlug } from '../core/markdownLink'
 import { palette as c, themeIssues } from '../theme/theme'
 import { clamp, clip } from './layout'
 import { Heading, Totals, FileRow, FolderRow } from './rows'
-import { PreviewHeader, PreviewLine, PreviewModes, PreviewScrollbar, PreviewTitle } from './preview'
+import {
+  PreviewLine,
+  PreviewModes,
+  previewTabs,
+  type DisplayMode,
+  PreviewDivider,
+  PreviewScrollbar,
+  PreviewTitle,
+} from './preview'
+import { FileTabs, useFileTabs } from './fileTabs'
+import { markdownRows, MarkdownLine } from './markdown'
+import { imageKind, ImagePreview, useImagePreview } from './imagePreview'
 import { Button, HeaderButton, RowGap, click } from './controls'
 import { ShortcutMenu, shortcutLayout, MenuOptions, useMenuEdges } from './menus'
 import { GraphicIcons, useGraphicIcons } from './icons'
@@ -24,28 +36,52 @@ type Filter = (typeof filters)[number]
 
 function scrollWheel(move: (n: number) => void) {
   return (e: MouseEvent) => {
-    if (!e.scroll) return
-    const { direction, delta } = e.scroll
-    if (direction === 'up' || direction === 'down')
-      move((direction === 'up' ? -1 : 1) * Math.max(1, delta) * 3)
+    // Rex already sends repeated wheel events for a trackpad swipe.
+    if (e.scroll?.direction === 'up') move(-1)
+    if (e.scroll?.direction === 'down') move(1)
   }
+}
+
+function isMarkdown(file?: FileChange) {
+  return !!file && /\.(md|markdown)$/i.test(file.path) && file.code !== 'D' && file.note !== 'binary'
 }
 
 type PanelProps = {
   source: ReviewSource
+  openWebLink?: (url: string) => Promise<boolean>
   initialPath?: string
-  previewPreference?: { load(): PreviewMode; save(mode: PreviewMode): boolean }
+  previewPreference?: {
+    load(): PreviewMode
+    save(mode: PreviewMode): boolean
+    loadMarkdown?(): DisplayMode | undefined
+    saveMarkdown?(mode: DisplayMode): boolean
+  }
   onClose: () => void
 }
 
-export function Panel({ source, initialPath, previewPreference, onClose }: PanelProps) {
+export function Panel({ source, initialPath, previewPreference, onClose, openWebLink }: PanelProps) {
   const { width: w, height: h } = useTerminalDimensions()
+  const tiny = h < 12
+  const roomy = h >= 24
+  const listHeader = roomy ? 6 : tiny ? 2 : 3
+  // Keep row hit targets stationary when the tree grows beyond the viewport.
+  const stride = h >= 40 ? 2 : 1
   const renderer = useRenderer()
   const graphics = useGraphicIcons()
   const [tree, setTree] = useState(() => readState(source))
   const [filter, setFilter] = useState<Filter>('All files')
   const [treeView, setTreeView] = useState(true)
-  const [folded, setFolded] = useState(() => new Set<string>())
+  const [folded, setFolded] = useState(() => {
+    const closed = new Set<string>()
+    if (tree.allFiles.length * stride <= h - listHeader) return closed
+    // Fold only visible path segments so single-child chains stay compact.
+    const target = initialPath || source.launchPath
+    for (const entry of changeRows(tree.allFiles, true, closed, source)) {
+      if (entry.kind === 'folder' && entry.path && !target?.startsWith(entry.path))
+        closed.add(entry.path)
+    }
+    return closed
+  })
   const [folderFocus, focusFolder] = useState<string | undefined>(
     initialPath ? undefined : source.launchPath
   )
@@ -54,14 +90,15 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
   const [path, select] = useState(initialPath)
   const [top, setTop] = useState(0)
   const [mode, setMode] = useState<'list' | 'peek' | 'full'>('list')
+  const [splitRatio, setSplitRatio] = useState(0.55)
   const [previewMode, setPreviewMode] = useState<PreviewMode>(() => previewPreference?.load() ?? 'diff')
-  const [context, setContext] = useState(3)
+  const [markdownMode, setMarkdownMode] = useState(() => previewPreference?.loadMarkdown?.())
+  const [tabHint, setTabHint] = useState('')
   const anchor = useRef<number | undefined>(undefined)
+  const [jump, setJump] = useState<{ path: string; fragment: string }>()
   const [menu, setMenu] = useState<'filter' | 'keys'>()
   const [filterFocus, focusFilter] = useState<Filter>()
   const [notice, say] = useState(themeIssues.length ? 'Check theme.json' : '')
-  const [scroll, setScroll] = useState(0)
-  const [pan, setPan] = useState(0)
   const refresh = () => setTree(readState(source))
   useEffect(() => source.subscribe?.(refresh), [source])
   useEffect(() => {
@@ -86,6 +123,9 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
     files.find((f) => f.path === path) ??
     (launchPath ? files.find((f) => f.path.startsWith(launchPath)) : undefined) ??
     files[0]
+  const tabs = useFileTabs(allFiles, files, file?.path)
+  const { scroll, pan, context } = tabs.view
+  const setScroll = (scroll: number) => tabs.update({ scroll })
   const folderIndex = folderFocus !== undefined ? entries.findIndex((e) => e.path === folderFocus) : -1
   const index =
     folderIndex >= 0
@@ -106,19 +146,23 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
     if (!file) setMode('list')
     if (file?.path !== path) {
       select(file?.path)
-      setScroll(0)
-      setPan(0)
     }
   }, [file, path])
 
   const detail = !!file && (mode === 'full' || (mode === 'peek' && h < 16))
   const split = mode === 'peek' && !!file && !detail
-  const tiny = h < 12
-  const roomy = h >= 24
   const tallPreview = h >= 28
   const titleHeight = tallPreview ? 3 : 1
-  const detailGap = detail && tallPreview && file.state === 'changed'
-  const headH = detail ? titleHeight + 1 + Number(detailGap) : roomy ? 6 : tiny ? 2 : 3
+  const changed = file?.state === 'changed'
+  const markdown = isMarkdown(file)
+  const pictureKind = source.image && imageKind(file)
+  function preferred(f: FileChange): DisplayMode {
+    if (source.image && imageKind(f)) return 'image'
+    if (f.state === 'changed') return isMarkdown(f) ? markdownMode ?? previewMode : previewMode
+    return isMarkdown(f) && markdownMode !== 'file' ? 'markdown' : 'file'
+  }
+  const detailGap = detail && tallPreview && (changed || markdown || !!pictureKind)
+  const headH = detail ? titleHeight + 1 + Number(detailGap) : listHeader
   const helpOpen = !detail && !tiny && menu === 'keys'
   const help = shortcutLayout(w, h)
   const helpEdges = useMenuEdges(graphics && !tiny && w >= 28, help.width, renderer.resolution, w, h)
@@ -131,10 +175,13 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
   const filterWidth = Math.max(15, filters[0].length + String(allFiles.length).length + 5)
   const edges = useMenuEdges(graphics && filterBorder, filterWidth, renderer.resolution, w, h)
   const space = Math.max(1, h - headH)
-  const splitLimit = Math.max(4, Math.round(space * 0.55))
-  const stride =
-    h >= 40 && count * 2 <= h - 6 && (!treeView || !split || count * 2 <= splitLimit) ? 2 : 1
-  const listH = detail ? 0 : split ? Math.min(splitLimit, Math.max(4, count * stride + 1)) : space
+  const inset = split && h >= 20 ? 1 : 0
+  const previewHeader = titleHeight + inset + 1
+  // The top pane includes the divider. Keep three entries and four preview lines usable.
+  const splitHeight = (rows: number) =>
+    Math.max(3 * stride + 1, Math.min(rows, space - previewHeader - 4))
+  const upperH = detail ? 0 : split ? splitHeight(Math.round(space * splitRatio)) : space
+  const listH = upperH - Number(split)
   const capacity = Math.max(1, Math.floor(listH / stride))
   const pinned = entries[0]?.path === '' && capacity > 1 ? 1 : 0
   const start = clamp(Math.max(index - capacity + 1, Math.min(top, index - pinned)), count - capacity)
@@ -147,11 +194,20 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
     if (!detail && top !== start) setTop(start)
   }, [start, top, detail])
   const showDiff = detail || split
-  const showModes = showDiff && file?.state === 'changed'
-  const activeMode = showModes ? previewMode : 'file'
-  const inset = split && h >= 20 ? 1 : 0
-  const previewH = Math.max(1, space - listH - (split ? titleHeight + inset + Number(showModes) : 0))
-  const previewY = headH + listH + (tallPreview ? 1 : 0)
+  const showModes = showDiff && (changed || markdown || !!pictureKind)
+  const requested = tabs.view.mode ?? (file ? preferred(file) : 'file')
+  const available =
+    requested === 'image'
+      ? !!pictureKind
+      : requested === 'markdown'
+      ? markdown
+      : requested === 'file' || changed
+  const activeMode = available ? requested : pictureKind ? 'image' : 'file'
+  const showingImage = activeMode === 'image'
+  const picture = useImagePreview(source, showDiff && showingImage ? file : undefined)
+  const sourceMode = activeMode === 'markdown' || activeMode === 'image' ? 'file' : activeMode
+  const previewH = Math.max(1, space - upperH - (split ? previewHeader : 0))
+  const previewY = headH + upperH + (tallPreview ? 1 : 0)
   const coveredTitle =
     (helpOpen && previewY < help.top + help.height) ||
     (filterOpen && previewY < filterTop + filterHeight)
@@ -170,57 +226,159 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
       minusWidth,
     }
   }, [files, w])
-  const lines = useMemo(
-    () => (showDiff && file ? readPreview(source, file, activeMode, context) : []),
-    [source, file, showDiff, activeMode, context]
+  const sourceLines = useMemo(
+    () => (showDiff && !showingImage && file ? readPreview(source, file, sourceMode, context) : []),
+    [source, file, showDiff, showingImage, sourceMode, context]
   )
+  // The repository refreshes every two seconds. Reflow only when text or width changes.
+  const document =
+    activeMode === 'markdown' && showDiff ? sourceLines.map((l) => l.body).join('\n') : undefined
+  const rendered = useMemo(
+    () => (document === undefined ? undefined : markdownRows(document, Math.max(8, w - 6))),
+    [document, w]
+  )
+  const lines = rendered ?? sourceLines
   const offset = clamp(scroll, lines.length - previewH)
   const visible = lines.slice(offset, offset + previewH)
   const scrollable = lines.length > previewH
   const previewWidth = scrollable ? w - 2 : w
-  const range = scrollable ? offset + 1 + '–' + (offset + visible.length) + ' / ' + lines.length : ''
+  const layout = previewTabs(changed, markdown, w - 2, activeMode, pictureKind)
+  const modeWidth = showModes ? layout.width : 4
+  const imageInfo =
+    picture && 'info' in picture ? (file?.code === 'D' ? 'HEAD  ·  ' : '') + picture.info : ''
+  const range = showingImage
+    ? w >= modeWidth + imageInfo.length + 4
+      ? imageInfo
+      : imageInfo.split('  ·  ')[0]!
+    : scrollable
+    ? offset + 1 + '–' + (offset + visible.length) + ' / ' + lines.length
+    : ''
   useLayoutEffect(() => {
+    if (!showDiff) return
+    if (jump) {
+      setJump(undefined)
+      if (jump.path !== file?.path) return
+      const fragment = jump.fragment
+      const heading = headingSlug(fragment)
+      const number = /^L(\d+)(?:-L?\d+)?$/i.exec(fragment)
+      let index = fragment ? rendered?.findIndex((row) => row.heading === heading) ?? -1 : 0
+      if (index < 0 && number) index = lines.findIndex((row) => row.after === Number(number[1]))
+      if (index < 0) say('Section not found')
+      else setScroll(clamp(index, lines.length - previewH))
+      return
+    }
     const target = anchor.current
     anchor.current = undefined
     if (target !== undefined) {
       const match = lines.findIndex((line) => line.after !== undefined && line.after >= target)
       setScroll(clamp(match < 0 ? lines.length : match, lines.length - previewH))
     } else if (scroll !== offset) setScroll(offset)
-  }, [lines, offset, scroll, previewH])
+  }, [lines, offset, scroll, previewH, showDiff, jump])
   // Reserve space for both revisions across the entire preview, even for sparse hunks.
   const lineDigits = useMemo(() => {
     let maxLine = 0
-    for (const line of lines) maxLine = Math.max(maxLine, line.before ?? 0, line.after ?? 0)
+    for (const line of sourceLines) maxLine = Math.max(maxLine, line.before ?? 0, line.after ?? 0)
     return String(maxLine).length
-  }, [lines])
+  }, [sourceLines])
   const digits = Math.max(w >= 48 ? 2 : 1, lineDigits)
 
   function cancel() {
     setMenu(undefined)
     focusFilter(undefined)
     say('')
+    setTabHint('')
   }
-  function changePreview(next: PreviewMode, padding: number) {
+  function changePreview(next: DisplayMode, padding: number) {
     const n = clamp(padding, 99)
-    if (next === previewMode && n === context) return
+    if (next === activeMode && n === context && (!markdown || next === markdownMode)) return
     cancel()
     // Keep the same worktree line in view when the number of displayed rows changes.
-    anchor.current = offset ? visible.find((line) => line.after !== undefined)?.after : undefined
-    if (next !== previewMode) {
+    anchor.current =
+      offset && (next !== activeMode || n !== context)
+        ? visible.find((line) => line.after !== undefined)?.after
+        : undefined
+    if (markdown) {
+      if (next !== markdownMode) {
+        setMarkdownMode(next)
+        if (previewPreference?.saveMarkdown?.(next) === false) say('Preview mode not saved')
+      }
+    } else if (
+      !pictureKind &&
+      changed &&
+      next !== 'image' &&
+      next !== 'markdown' &&
+      next !== previewMode
+    ) {
       setPreviewMode(next)
       if (previewPreference?.save(next) === false) say('Preview mode not saved')
     }
-    setContext(n)
+    tabs.update({ mode: next, context: n, ...(markdown ? { pan: 0 } : {}) })
   }
   function pick(f: FileChange, next?: 'peek' | 'full') {
     cancel()
     focusFolder(undefined)
     select(f.path)
-    if (next !== 'full' || f.path !== path) {
-      setScroll(0)
-      setPan(0)
+    if (next) {
+      tabs.open(f.path, preferred(f))
+      setMode(next)
     }
-    if (next) setMode(next)
+  }
+  function followLink(href: string) {
+    if (!file) return
+    const target = resolveMarkdownLink(file.path, href, allFiles)
+    cancel()
+    if (target.kind === 'error') return say(target.message)
+    if (target.kind === 'web') {
+      if (!openWebLink) return say('Browser unavailable')
+      void openWebLink(target.url)
+        .then((ok) => {
+          if (!ok) say('Cannot open link')
+        })
+        .catch(() => say('Cannot open link'))
+      return
+    }
+    // A link can be followed from the temporary keyboard preview, too.
+    tabs.open(file.path, activeMode)
+    if (target.kind === 'folder') {
+      setTreeView(true)
+      setFilter('All files')
+      const next = new Set([...folded].filter((folder) => !target.path.startsWith(folder)))
+      setFolded(next)
+      const entry = changeRows(allFiles, true, next, source).find(
+        (e) => e.kind === 'folder' && e.path.startsWith(target.path)
+      )
+      focusFolder(entry?.path)
+      setMode(h < 16 ? 'list' : 'peek')
+      return
+    }
+    const { file: destination, fragment } = target
+    if (!showAll && destination.state === 'clean') setFilter('All files')
+    if (treeView)
+      setFolded(new Set([...folded].filter((folder) => !destination.path.startsWith(folder))))
+    focusFolder(undefined)
+    select(destination.path)
+    const pictureLink = source.image && imageKind(destination)
+    tabs.open(
+      destination.path,
+      pictureLink ? 'image' : isMarkdown(destination) ? 'markdown' : 'file',
+      fragment !== undefined || !!pictureLink
+    )
+    if (!pictureLink && fragment !== undefined) setJump({ path: destination.path, fragment })
+  }
+  function selectTab(path: string) {
+    const target = files.find((f) => f.path === path)
+    if (!target) return
+    if (treeView) setFolded(new Set([...folded].filter((folder) => !path.startsWith(folder))))
+    pick(target, mode === 'full' ? 'full' : 'peek')
+  }
+  function closeTab(path: string) {
+    cancel()
+    tabs.close(path)
+    if (path !== file?.path) return
+    const i = tabs.paths.indexOf(path)
+    const neighbor = tabs.paths[i + 1] ?? tabs.paths[i - 1]
+    if (neighbor) selectTab(neighbor)
+    else setMode('list')
   }
   function switchView() {
     cancel()
@@ -234,10 +392,9 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
   function toggleFolder(folder: string) {
     cancel()
     const next = new Set(folded)
-    const opening = next.delete(folder)
-    if (!opening) next.add(folder)
+    if (!next.delete(folder)) next.add(folder)
     setFolded(next)
-    focusFolder(opening && file?.path.startsWith(folder) ? undefined : folder)
+    focusFolder(folder)
   }
   function switchFilter(next: Filter) {
     cancel()
@@ -246,8 +403,6 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
     setFilter(next)
     setTop(0)
     if (next === 'All files' || file?.state === 'changed') return
-    setScroll(0)
-    setPan(0)
     select(rows[0]?.path)
     setMode('list')
   }
@@ -261,14 +416,12 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
   }
   function moveDiff(amount: number) {
     cancel()
-    setScroll((value) => clamp(value + amount, lines.length - previewH))
+    tabs.update(({ scroll }) => ({ scroll: clamp(scroll + amount, lines.length - previewH) }))
   }
   function back() {
     cancel()
     if (mode === 'full' && h >= 16) return setMode('peek')
     setMode('list')
-    setScroll(0)
-    setPan(0)
   }
   useKeyboard((k) => {
     const key = k.name
@@ -278,10 +431,19 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
     }
     if (k.ctrl || k.meta) return
     if (key === 'escape' || key === 'backspace') return menu ? cancel() : back()
+    if (showDiff && !menu && file) {
+      if (key === 'w' && !k.repeated) return closeTab(file.path)
+      if (k.sequence === '{' || k.sequence === '}') {
+        const i = tabs.paths.indexOf(file.path) + (k.sequence === '{' ? -1 : 1)
+        return selectTab(tabs.paths[(i + tabs.paths.length) % tabs.paths.length]!)
+      }
+    }
     if (showModes && !menu) {
-      if (key === '1') return changePreview('file', context)
-      if (key === '2') return changePreview('diff', context)
-      if (key === '3') return changePreview('full', context)
+      if (pictureKind && key === '4') return changePreview('image', context)
+      if (pictureKind !== 'raster' && key === '1') return changePreview('file', context)
+      if (changed && key === '2') return changePreview('diff', context)
+      if (markdown && key === '4') return changePreview('markdown', context)
+      if (pictureKind !== 'raster' && changed && key === '3') return changePreview('full', context)
       if (activeMode === 'diff' && k.sequence === '[') return changePreview('diff', context - 1)
       if (activeMode === 'diff' && k.sequence === ']') return changePreview('diff', context + 1)
     }
@@ -315,15 +477,16 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
     if (key === 'pageup') scrollable ? moveDiff(-previewH) : step(pinned - capacity)
     if (key === 'home' || (key === 'g' && !k.shift)) step(-Infinity)
     if (key === 'end' || (key === 'g' && k.shift)) step(Infinity)
-    if (showDiff && key === 'right') setPan((v) => v + 8)
-    if (showDiff && key === 'left') setPan((v) => Math.max(0, v - 8))
+    if (showDiff && !showingImage && !rendered && key === 'right')
+      tabs.update(({ pan }) => ({ pan: pan + 8 }))
+    if (showDiff && key === 'left') tabs.update(({ pan }) => ({ pan: Math.max(0, pan - 8) }))
   })
 
   if (w < 28 || h < 7) return <text fg={c.ui.notice}>{clip(' Resize to 28 × 7 · q quit', w)}</text>
   const filterLabel = showAll && w < 38 ? 'All' : filter
   const viewLabel =
     (split ? 'Hide' : 'View') +
-    (w >= 40 ? (file?.state === 'clean' || previewMode === 'file' ? ' File' : ' Diff') : '')
+    (w >= 40 ? (showingImage ? ' Image' : sourceMode === 'file' ? ' File' : ' Diff') : '')
   const toolbarGap = w >= 52 ? 3 : 1
   const room = w - filterLabel.length - viewLabel.length - 13 - toolbarGap
   const options = filterOpen
@@ -356,16 +519,31 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
     </GraphicIcons.Provider>
   )
   const position = detail
-    ? range || offset + 1 + ' / ' + lines.length
+    ? showingImage
+      ? range
+      : range || offset + 1 + ' / ' + lines.length
     : count > capacity
     ? start + 1 + '–' + (start + capacity - pinned) + ' / ' + (count - pinned)
     : ''
   const hint = viewHint ? (treeView ? 'List view · v' : 'Tree view · v') : ''
   const modeBar = showModes && (
-    <PreviewModes mode={activeMode} context={context} width={w - 2} onChange={changePreview} />
+    <PreviewModes mode={activeMode} context={context} layout={layout} onChange={changePreview} />
   )
-  const modeWidth = showModes ? (activeMode === 'diff' && w >= 42 ? 39 : 23) : 4
   const showPosition = !notice && w >= modeWidth + position.length + 4
+  const fileTabs = (width: number) =>
+    file && (
+      <FileTabs
+        width={width}
+        tall={tallPreview}
+        current={file.path}
+        paths={tabs.paths}
+        onSelect={selectTab}
+        onClose={closeTab}
+        onHint={setTabHint}
+      />
+    )
+  const splitRange = w >= modeWidth + range.length + 4 ? range : ''
+  const hintRoom = w - modeWidth - splitRange.length - 6
   return (
     <box width={w} height={h} backgroundColor={c.ui.background} flexDirection="column">
       {detail ? (
@@ -379,10 +557,14 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
           >
             <Button label=" ‹ Changes " onPress={back} tint={c.ui.accent} />
             <box width={1} />
-            <PreviewTitle
-              path={source.projectName ? source.projectName + '/' + file.path : file.path}
-              width={w - 18}
-            />
+            {tabs.paths.length > 1 && w >= 38 ? (
+              <GraphicIcons.Provider value={graphics}>{fileTabs(w - 18)}</GraphicIcons.Provider>
+            ) : (
+              <PreviewTitle
+                path={source.projectName ? source.projectName + '/' + file.path : file.path}
+                width={w - 18}
+              />
+            )}
             {headerActions}
           </box>
           <box height={1} flexDirection="row" paddingLeft={1} alignItems="center">
@@ -392,7 +574,10 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
               modeBar || <text fg={c.ui.secondary}>File</text>
             )}
             <box flexGrow={1} />
-            {!notice && showModes && activeMode !== 'file' && (
+            {!notice && tabHint && hintRoom >= 6 && (
+              <text fg={c.ui.secondary}>{clip(tabHint, hintRoom, true)}</text>
+            )}
+            {!notice && !tabHint && showModes && sourceMode !== 'file' && (
               <Totals rows={[file]} room={w - modeWidth - (showPosition ? position.length : 0) - 6} />
             )}
             {showPosition && <text fg={c.ui.secondary}>{'  ' + position + ' '}</text>}
@@ -506,24 +691,47 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
       )}
       {split && (
         <GraphicIcons.Provider value={graphics && !coveredTitle}>
-          <PreviewHeader
-            path={file.path}
-            range={range}
+          <PreviewDivider
             width={w}
-            tall={tallPreview}
-            onExpand={() => pick(file, 'full')}
-            onClose={back}
+            onResize={(y) => setSplitRatio(splitHeight(y - headH + 1) / space)}
           />
-          {showModes && (
-            <box height={1} paddingLeft={1}>
-              {modeBar}
-            </box>
-          )}
+          <box
+            height={titleHeight}
+            flexDirection="row"
+            alignItems="center"
+            paddingX={1}
+            backgroundColor={c.ui.header}
+          >
+            {fileTabs(w - 10)}
+            <HeaderButton
+              name="expand"
+              tall={tallPreview}
+              onPress={() => pick(file, 'full')}
+              onHover={(over) => setTabHint(over ? 'Expand' : '')}
+            />
+            <HeaderButton
+              name="close"
+              tall={tallPreview}
+              onPress={back}
+              onHover={(over) => setTabHint(over ? 'Hide preview' : '')}
+            />
+          </box>
+          <box height={1} paddingX={1} flexDirection="row">
+            {modeBar || <text fg={c.ui.secondary}> File</text>}
+            <box flexGrow={1} />
+            {tabHint && hintRoom >= 6 && (
+              <text fg={c.ui.secondary}>{clip(tabHint, hintRoom, true) + '  '}</text>
+            )}
+            {splitRange && <text fg={c.ui.secondary}>{splitRange}</text>}
+          </box>
           {inset > 0 && <box height={inset} />}
         </GraphicIcons.Provider>
       )}
 
-      {showDiff && (
+      {showDiff && showingImage && !coveredTitle && (
+        <ImagePreview picture={picture} width={w} height={previewH} />
+      )}
+      {showDiff && !showingImage && (
         <box
           height={previewH}
           flexDirection="row"
@@ -531,16 +739,20 @@ export function Panel({ source, initialPath, previewPreference, onClose }: Panel
           onMouseScroll={scrollWheel(moveDiff)}
         >
           <box width={previewWidth} height={previewH}>
-            {visible.map((line, i) => (
-              <PreviewLine
-                plain={activeMode === 'file'}
-                key={offset + i}
-                line={line}
-                width={previewWidth}
-                pan={pan}
-                digits={digits}
-              />
-            ))}
+            {visible.map((line, i) =>
+              'parts' in line ? (
+                <MarkdownLine key={offset + i} line={line} onLink={followLink} onHint={setTabHint} />
+              ) : (
+                <PreviewLine
+                  plain={activeMode === 'file'}
+                  key={offset + i}
+                  line={line}
+                  width={previewWidth}
+                  pan={pan}
+                  digits={digits}
+                />
+              )
+            )}
           </box>
           {scrollable && (
             <PreviewScrollbar
