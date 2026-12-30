@@ -1,5 +1,6 @@
 import { TextAttributes as Attr } from '@opentui/core'
 import { useEffect, useState } from 'react'
+import { usePointer } from './pointer'
 import { palette as c } from '../theme/theme'
 import { Button, RowGap, click, type Action } from './controls'
 
@@ -19,6 +20,7 @@ export function MenuOptions<T extends string>({
   edges?: MenuEdges
   onSelect: (value: T) => void
 }) {
+  const pointer = usePointer()
   const [hovered, setHovered] = useState<T>()
   const colors = options.map(({ value }) =>
     value === selected ? c.popup.active : value === hovered ? c.ui.buttonHover : c.popup.background
@@ -36,8 +38,10 @@ export function MenuOptions<T extends string>({
         key={value}
         height={1 + Number(before) + Number(!!top) + Number(!!bottom)}
         onMouseDown={click(() => onSelect(value))}
-        onMouseOver={() => setHovered(value)}
-        onMouseOut={() => setHovered(undefined)}
+        {...pointer.hover(
+          () => setHovered(value),
+          () => setHovered(undefined)
+        )}
       >
         {top && <image source={top} width={width + 2} height={1} fit="fill" protocol="kitty" />}
         <box paddingX={edges ? 1 : 0}>

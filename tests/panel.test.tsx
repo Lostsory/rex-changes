@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test'
+import { test, expect, spyOn } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -521,6 +521,14 @@ test('file tabs append once, restore independent positions and close without hid
     const wheel = (direction: 'left' | 'right' | 'up' | 'down', alt = false) =>
       interact(() => view.mockMouse.scroll(9, header(), direction, { modifiers: { alt } }))
     const first = tabs()
+    await interact(() => {
+      view.renderer.emit('blur')
+    })
+    await wheel('right')
+    expect(tabs()).toEqual(first)
+    await interact(() => {
+      view.renderer.emit('focus')
+    })
     await wheel('right')
     expect(tabs()).not.toEqual(first)
     expect(view.captureCharFrame()).toContain('+ after two/src/demo.ts')
@@ -615,16 +623,90 @@ test('large trees expand one level without moving the clicked folder or the prev
     await click('README.md')
     const preview = row('preview content')
     expect(preview).toBeGreaterThan(row('mobile'))
+    await interact(() => view.mockMouse.scroll(8, row('mobile'), 'up'))
+    expect(frame()).toContain('README.md ×')
+    expect(row('preview content')).toBe(preview)
     await click('mobile')
     expect(row('preview content')).toBe(preview)
     expect(row('file-0.ts')).toBe(row('mobile') + 4)
     const fileY = row('file-0.ts')
     await interact(() => view.mockMouse.scroll(8, fileY, 'down'))
     expect(row('file-1.ts')).toBe(fileY)
+    expect(frame()).toContain('README.md ×')
+    expect(frame()).not.toContain('file-0.ts ×')
     await interact(() => view.mockMouse.scroll(8, fileY, 'up'))
     expect(row('file-0.ts')).toBe(fileY)
     await click('mobile')
     expect(row('preview content')).toBe(preview)
+  } finally {
+    await act(async () => {
+      await view.dispose()
+    })
+  }
+})
+
+test('focus loss clears hover and ignores wheel events without switching the active preview', async () => {
+  const allFiles = Array.from({ length: 50 }, (_, i) => ({
+    path: 'file-' + String(i).padStart(2, '0') + '.ts',
+    state: 'clean' as const,
+    code: '',
+  }))
+  const source = {
+    snapshot: () => ({ branch: 'main', rows: [], allFiles }),
+    preview: (file: { path: string }) =>
+      Array.from({ length: 80 }, (_, i) => file.path + ' body ' + (i + 1)),
+  }
+  const view = await testRender(<Panel source={source} onClose={() => {}} />, { width: 64, height: 42 })
+  async function interact(fn: () => Promise<void> | void) {
+    await act(async () => {
+      await fn()
+    })
+    await act(async () => {
+      await view.flush()
+    })
+  }
+  const focus = (on: boolean) =>
+    interact(() => {
+      // The headless test renderer has no terminal modes to restore on focus.
+      view.renderer.emit(on ? 'focus' : 'blur')
+    })
+  const frame = () => view.captureCharFrame()
+  const row = (s: string) =>
+    frame()
+      .split('\n')
+      .findIndex((r) => r.includes(s))
+  const hover = () =>
+    view
+      .captureSpans()
+      .lines.some((l) =>
+        l.spans.some((s) => s.text.includes('file-01.ts') && s.bg.equals(RGBA.fromHex(palette.ui.hover)))
+      )
+  try {
+    await interact(() => {})
+    await interact(() => view.mockInput.pressKey(' '))
+    const y = row('file-01.ts')
+    const body = row('body 1')
+    expect(body).toBeGreaterThan(y)
+    await interact(() => view.mockMouse.moveTo(8, y))
+    expect(hover()).toBe(true)
+    await focus(false)
+    expect(hover()).toBe(false)
+    const before = frame()
+    await interact(() => view.mockMouse.moveTo(10, y))
+    await interact(() => view.mockMouse.scroll(8, y, 'down'))
+    await interact(() => view.mockMouse.scroll(8, body, 'down'))
+    expect(frame()).toBe(before)
+    expect(hover()).toBe(false)
+    await focus(true)
+    expect(hover()).toBe(false)
+    await interact(() => view.mockMouse.scroll(8, y, 'down'))
+    expect(row('file-02.ts')).toBe(y)
+    expect(row('file-00.ts body 1')).toBe(body)
+    await interact(() => view.mockMouse.scroll(8, body, 'down'))
+    expect(row('file-00.ts body 2')).toBe(body)
+    expect(row('file-02.ts')).toBe(y)
+    await interact(() => view.mockInput.pressKey('ARROW_DOWN'))
+    expect(frame()).toContain('file-01.ts body 1')
   } finally {
     await act(async () => {
       await view.dispose()
@@ -840,12 +922,25 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(frame()).toContain('2–' + (101 - track.y) + ' / 248')
     expect(frame()).not.toContain('export const notificationRules')
     const divider = locate('━━━━━━').y
+    const pointer = spyOn(view.renderer, 'setMousePointer')
+    const highlighted = () =>
+      view
+        .captureSpans()
+        .lines[locate('━━━━━━').y]!.spans.some(
+          (span) => span.text.includes('━━━━━━') && span.fg.equals(RGBA.fromHex(palette.ui.accent))
+        )
+    await interact(() => mockMouse.moveTo(2, divider))
+    expect(highlighted()).toBe(true)
     await interact(() => mockMouse.drag(2, divider, 16, divider - 8))
     expect(locate('━━━━━━').y).toBe(divider - 8)
     expect(locate('▐').y).toBe(track.y - 8)
     expect(frame()).toContain('2–' + (109 - track.y) + ' / 248')
     await interact(() => mockMouse.drag(63, divider - 8, 63, divider))
     expect(locate('▐').y).toBe(track.y)
+    await interact(() => mockMouse.moveTo(12, track.y + 1))
+    expect(highlighted()).toBe(false)
+    expect(pointer).not.toHaveBeenCalled()
+    pointer.mockRestore()
     await interact(() => mockMouse.click(track.x + 1, 99))
     expect(frame()).toContain('dailyDigest')
     expect(frame()).toContain('248 / 248')

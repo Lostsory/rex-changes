@@ -1,5 +1,6 @@
 import { TextAttributes as Attr, type MouseEvent } from '@opentui/core'
 import { useState } from 'react'
+import { usePointer } from './pointer'
 import { palette as c } from '../theme/theme'
 import { Icon, type HeaderIcon } from './icons'
 
@@ -26,6 +27,7 @@ export function HeaderButton({
   tall: boolean
   active?: boolean
 }) {
+  const pointer = usePointer()
   const [over, setOver] = useState(false)
   const bg = active ? c.ui.selection : over ? c.ui.buttonHover : c.ui.header
   return (
@@ -35,14 +37,16 @@ export function HeaderButton({
       alignItems="center"
       justifyContent="center"
       onMouseDown={click(onPress)}
-      onMouseOver={() => {
-        setOver(true)
-        onHover?.(true)
-      }}
-      onMouseOut={() => {
-        setOver(false)
-        onHover?.(false)
-      }}
+      {...pointer.hover(
+        () => {
+          setOver(true)
+          onHover?.(true)
+        },
+        () => {
+          setOver(false)
+          onHover?.(false)
+        }
+      )}
     >
       <box width={4} height={1} alignItems="center" backgroundColor={bg}>
         <Icon name={name} background={bg} />
@@ -64,6 +68,7 @@ export function Button({
   onHover?: (over: boolean) => void
   tint?: string
 }) {
+  const pointer = usePointer()
   const [over, setOver] = useState(false)
   return (
     <box
@@ -74,14 +79,16 @@ export function Button({
       justifyContent="space-between"
       backgroundColor={over ? c.ui.buttonHover : active ? c.ui.selection : undefined}
       onMouseDown={click(onPress)}
-      onMouseOver={() => {
-        setOver(true)
-        onHover?.(true)
-      }}
-      onMouseOut={() => {
-        setOver(false)
-        onHover?.(false)
-      }}
+      {...pointer.hover(
+        () => {
+          setOver(true)
+          onHover?.(true)
+        },
+        () => {
+          setOver(false)
+          onHover?.(false)
+        }
+      )}
     >
       <text
         selectable={false}

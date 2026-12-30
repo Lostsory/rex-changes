@@ -3,6 +3,7 @@ import { basename } from 'node:path'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { clean } from '../core/diff'
 import type { FileChange } from '../core/review'
+import { usePointer } from './pointer'
 import { palette as c } from '../theme/theme'
 import { click } from './controls'
 import { fileIcon, Icon } from './icons'
@@ -63,6 +64,7 @@ type TabProps = {
 }
 
 function TabButton({ label, onPress, tall }: { label: string; onPress: () => void; tall: boolean }) {
+  const pointer = usePointer()
   const [over, setOver] = useState(false)
   return (
     <box
@@ -71,8 +73,10 @@ function TabButton({ label, onPress, tall }: { label: string; onPress: () => voi
       justifyContent="center"
       alignItems="center"
       onMouseDown={click(onPress)}
-      onMouseOver={() => setOver(true)}
-      onMouseOut={() => setOver(false)}
+      {...pointer.hover(
+        () => setOver(true),
+        () => setOver(false)
+      )}
     >
       <text
         fg={over ? c.ui.bright : c.ui.secondary}
@@ -100,6 +104,7 @@ function tabLabels(paths: string[]) {
 }
 
 export function FileTabs({ paths, current, width, tall, onSelect, onClose, onHint }: TabProps) {
+  const pointer = usePointer()
   const [hover, setHover] = useState<string>()
   const [offset, setOffset] = useState(0)
   const active = paths.indexOf(current)
@@ -145,7 +150,7 @@ export function FileTabs({ paths, current, width, tall, onSelect, onClose, onHin
       flexDirection="row"
       alignItems="center"
       onMouseScroll={(event) => {
-        if (!event.scroll || !limit) return
+        if (!pointer.scroll(event) || !event.scroll || !limit) return
         event.stopPropagation()
         const { direction } = event.scroll
         const step = direction === 'left' || direction === 'up' ? -3 : 3
@@ -175,14 +180,16 @@ export function FileTabs({ paths, current, width, tall, onSelect, onClose, onHin
                 backgroundColor={bg}
                 paddingLeft={1}
                 onMouseDown={click(() => select(paths.indexOf(path)))}
-                onMouseOver={() => {
-                  setHover(path)
-                  onHint(clean(path))
-                }}
-                onMouseOut={() => {
-                  setHover(undefined)
-                  onHint('')
-                }}
+                {...pointer.hover(
+                  () => {
+                    setHover(path)
+                    onHint(clean(path))
+                  },
+                  () => {
+                    setHover(undefined)
+                    onHint('')
+                  }
+                )}
               >
                 {icon && (
                   <box width={3} height={1}>

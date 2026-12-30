@@ -1,8 +1,9 @@
 import { TextAttributes as Attr, type MouseEvent } from '@opentui/core'
-import { useRenderer } from '@opentui/react'
-import { useEffect, useRef, useState } from 'react'
+import { useBlur } from '@opentui/react'
+import { useRef, useState } from 'react'
 import { clean, type Line } from '../core/diff'
 import type { PreviewMode } from '../core/review'
+import { usePointer } from './pointer'
 import { palette as c } from '../theme/theme'
 import { Button } from './controls'
 import { clamp, clip } from './layout'
@@ -69,15 +70,17 @@ export function PreviewTitle({ path, width }: { path: string; width: number }) {
 }
 
 export function PreviewDivider({ width, onResize }: { width: number; onResize: (y: number) => void }) {
-  const renderer = useRenderer()
+  // Rex applies pointer overrides to the entire terminal. Keep feedback on the divider.
+  const pointer = usePointer()
   const [hover, setHover] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const held = useRef(false)
+  const release = () => {
+    held.current = false
+    setDragging(false)
+  }
+  useBlur(release)
   const active = hover || dragging
-  useEffect(() => {
-    if (!active) return
-    renderer.setMousePointer('ns-resize')
-    return () => renderer.setMousePointer('auto')
-  }, [renderer, active])
 
   const grip = Math.min(6, width)
   const left = Math.floor((width - grip) / 2)
@@ -86,21 +89,24 @@ export function PreviewDivider({ width, onResize }: { width: number; onResize: (
       height={1}
       width={width}
       flexShrink={0}
-      onMouseOver={() => setHover(true)}
-      onMouseOut={() => setHover(false)}
+      {...pointer.hover(
+        () => setHover(true),
+        () => setHover(false)
+      )}
       onMouseDown={(e) => {
         if (e.button !== 0) return
         e.preventDefault()
+        held.current = true
         setDragging(true)
       }}
       onMouseDrag={(e) => {
-        if (e.button === 0) onResize(e.y)
+        if (held.current && e.button === 0) onResize(e.y)
       }}
       onMouseDragEnd={(e) => {
-        onResize(e.y)
-        setDragging(false)
+        if (held.current) onResize(e.y)
+        release()
       }}
-      onMouseUp={() => setDragging(false)}
+      onMouseUp={release}
     >
       <text height={1} selectable={false} fg={active ? c.ui.accent : c.diff.divider}>
         {'─'.repeat(left)}
@@ -125,6 +131,7 @@ export function PreviewScrollbar({
   onSeek: (line: number) => void
 }) {
   const grip = useRef<number | null>(null)
+  const pointer = usePointer()
   const [hover, setHover] = useState(false)
   const size = Math.min(height - 1, Math.max(2, Math.round((height * height) / total)))
   const travel = height - size
@@ -149,6 +156,7 @@ export function PreviewScrollbar({
   const release = () => {
     grip.current = null
   }
+  useBlur(release)
   const stroke = (length: number) => '▐\n'.repeat(length)
   return (
     <box
@@ -158,8 +166,10 @@ export function PreviewScrollbar({
       onMouseDrag={seek}
       onMouseUp={release}
       onMouseDragEnd={release}
-      onMouseOver={() => setHover(true)}
-      onMouseOut={() => setHover(false)}
+      {...pointer.hover(
+        () => setHover(true),
+        () => setHover(false)
+      )}
     >
       <text width={1} height={height} selectable={false} fg={c.diff.scrollTrack}>
         {stroke(top)}

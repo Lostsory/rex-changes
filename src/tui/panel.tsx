@@ -29,18 +29,11 @@ import { imageKind, ImagePreview, useImagePreview } from './imagePreview'
 import { Button, HeaderButton, RowGap, click } from './controls'
 import { ShortcutMenu, shortcutLayout, MenuOptions, useMenuEdges } from './menus'
 import { GraphicIcons, useGraphicIcons } from './icons'
+import { PointerContext, usePanelPointer, usePointer } from './pointer'
 import { changeRows } from '../core/tree'
 
 const filters = ['All files', 'Changed'] as const
 type Filter = (typeof filters)[number]
-
-function scrollWheel(move: (n: number) => void) {
-  return (e: MouseEvent) => {
-    // Rex already sends repeated wheel events for a trackpad swipe.
-    if (e.scroll?.direction === 'up') move(-1)
-    if (e.scroll?.direction === 'down') move(1)
-  }
-}
 
 function isMarkdown(file?: FileChange) {
   return !!file && /\.(md|markdown)$/i.test(file.path) && file.code !== 'D' && file.note !== 'binary'
@@ -59,8 +52,25 @@ type PanelProps = {
   onClose: () => void
 }
 
-export function Panel({ source, initialPath, previewPreference, onClose, openWebLink }: PanelProps) {
+export function Panel(props: PanelProps) {
+  const pointer = usePanelPointer()
+  return (
+    <PointerContext.Provider value={pointer}>
+      <PanelContent {...props} />
+    </PointerContext.Provider>
+  )
+}
+
+function PanelContent({ source, initialPath, previewPreference, onClose, openWebLink }: PanelProps) {
   const { width: w, height: h } = useTerminalDimensions()
+  const pointer = usePointer()
+  function scrollWheel(move: (n: number) => void) {
+    return (e: MouseEvent) => {
+      if (!pointer.scroll(e)) return
+      if (e.scroll?.direction === 'up') move(-1)
+      if (e.scroll?.direction === 'down') move(1)
+    }
+  }
   const tiny = h < 12
   const roomy = h >= 24
   const listHeader = roomy ? 6 : tiny ? 2 : 3
@@ -89,6 +99,7 @@ export function Panel({ source, initialPath, previewPreference, onClose, openWeb
   const [hoverPath, setHoverPath] = useState<string>()
   const [path, select] = useState(initialPath)
   const [top, setTop] = useState(0)
+  const [freeScroll, setFreeScroll] = useState(false)
   const [mode, setMode] = useState<'list' | 'peek' | 'full'>('list')
   const [splitRatio, setSplitRatio] = useState(0.55)
   const [previewMode, setPreviewMode] = useState<PreviewMode>(() => previewPreference?.load() ?? 'diff')
@@ -184,7 +195,11 @@ export function Panel({ source, initialPath, previewPreference, onClose, openWeb
   const listH = upperH - Number(split)
   const capacity = Math.max(1, Math.floor(listH / stride))
   const pinned = entries[0]?.path === '' && capacity > 1 ? 1 : 0
-  const start = clamp(Math.max(index - capacity + 1, Math.min(top, index - pinned)), count - capacity)
+  // The wheel moves the viewport independently. Explicit navigation reveals the selection.
+  const start = clamp(
+    freeScroll ? top : Math.max(index - capacity + 1, Math.min(top, index - pinned)),
+    count - capacity
+  )
   const displayed = entries.slice(start, start + capacity)
   if (pinned && start > 0) displayed[0] = entries[0]!
   const colors = displayed.map((entry) =>
@@ -316,6 +331,7 @@ export function Panel({ source, initialPath, previewPreference, onClose, openWeb
   }
   function pick(f: FileChange, next?: 'peek' | 'full') {
     cancel()
+    setFreeScroll(false)
     focusFolder(undefined)
     select(f.path)
     if (next) {
@@ -337,6 +353,7 @@ export function Panel({ source, initialPath, previewPreference, onClose, openWeb
         .catch(() => say('Cannot open link'))
       return
     }
+    setFreeScroll(false)
     // A link can be followed from the temporary keyboard preview, too.
     tabs.open(file.path, activeMode)
     if (target.kind === 'folder') {
@@ -382,6 +399,7 @@ export function Panel({ source, initialPath, previewPreference, onClose, openWeb
   }
   function switchView() {
     cancel()
+    setFreeScroll(false)
     focusFolder(undefined)
     setTop(0)
     if (!treeView && file) {
@@ -391,6 +409,7 @@ export function Panel({ source, initialPath, previewPreference, onClose, openWeb
   }
   function toggleFolder(folder: string) {
     cancel()
+    setFreeScroll(false)
     const next = new Set(folded)
     if (!next.delete(folder)) next.add(folder)
     setFolded(next)
@@ -398,6 +417,7 @@ export function Panel({ source, initialPath, previewPreference, onClose, openWeb
   }
   function switchFilter(next: Filter) {
     cancel()
+    setFreeScroll(false)
     if (filter === next) return
     focusFolder(undefined)
     setFilter(next)
@@ -406,11 +426,16 @@ export function Panel({ source, initialPath, previewPreference, onClose, openWeb
     select(rows[0]?.path)
     setMode('list')
   }
-  function moveList(n: number, wheel = false) {
+  function scrollList(n: number) {
+    if (count <= capacity) return
+    setFreeScroll(true)
+    setTop((previous) => clamp(previous + n, count - capacity))
+  }
+  function moveList(n: number) {
+    setFreeScroll(false)
     cancel()
     if (!count) return
     const dest = entries[clamp(index + n, count - 1)]!
-    if (wheel && count > capacity) setTop(clamp(start + n, count - capacity))
     if (dest.kind === 'folder') focusFolder(dest.path)
     else pick(dest.file)
   }
@@ -640,7 +665,7 @@ export function Panel({ source, initialPath, previewPreference, onClose, openWeb
         </>
       )}
       {!detail && (
-        <box height={listH} overflow="hidden" onMouseScroll={scrollWheel((n) => moveList(n, true))}>
+        <box height={listH} overflow="hidden" onMouseScroll={scrollWheel(scrollList)}>
           {displayed.map((entry, i) => {
             // Kitty draws images separately from terminal text. Keep the
             // covered rows in place but don't send images through the popup.
@@ -660,8 +685,10 @@ export function Panel({ source, initialPath, previewPreference, onClose, openWeb
                 key={entry.path}
                 height={stride}
                 flexShrink={0}
-                onMouseOver={() => setHoverPath(entry.path)}
-                onMouseOut={() => setHoverPath(undefined)}
+                {...pointer.hover(
+                  () => setHoverPath(entry.path),
+                  () => setHoverPath(undefined)
+                )}
               >
                 <GraphicIcons.Provider value={graphics && !covered}>
                   {entry.kind === 'folder' ? (

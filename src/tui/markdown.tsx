@@ -2,6 +2,7 @@ import { TextAttributes as Attr, type MouseEvent } from '@opentui/core'
 import { useRef } from 'react'
 import { headingSlug } from '../core/markdownLink'
 import { marked, type Token, type MarkedToken, type Tokens } from 'marked'
+import { usePointer } from './pointer'
 import { palette as c } from '../theme/theme'
 import { clean } from '../core/diff'
 
@@ -237,6 +238,7 @@ export function MarkdownLine({
   onLink: (href: string) => void
   onHint: (hint: string) => void
 }) {
+  const pointer = usePointer()
   const down = useRef<{ x: number; y: number; href: string } | undefined>(undefined)
   function hit(e: MouseEvent) {
     if (!e.currentTarget) return
@@ -262,13 +264,13 @@ export function MarkdownLine({
           if (e.button === 0 && start && start.x === e.x && start.y === e.y && start.href === hit(e))
             onLink(start.href)
         },
-        onMouseMove(e: MouseEvent) {
-          onHint(clean(hit(e) ?? ''))
-        },
-        onMouseOut() {
-          down.current = undefined
-          onHint('')
-        },
+        ...pointer.hover(
+          (e) => onHint(clean(hit(e) ?? '')),
+          () => {
+            down.current = undefined
+            onHint('')
+          }
+        ),
       }
     : {}
   return (
