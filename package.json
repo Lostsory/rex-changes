@@ -1,6 +1,6 @@
 {
   "name": "rex-changes",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Review local Git worktrees and diffs in a read-only Rex terminal pane.",
   "license": "MIT",
   "repository": "github:Lostsory/rex-changes",
@@ -19,11 +19,13 @@
     "@opentui/core": "0.9.19",
     "@opentui/react": "0.9.19",
     "marked": "15.0.12",
+    "prismjs": "1.30.0",
     "react": "19",
     "sharp": "0.34.5"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",
+    "@types/prismjs": "1.26.6",
     "@types/react": "19",
     "typescript": "5.9"
   }

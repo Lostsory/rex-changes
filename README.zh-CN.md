@@ -16,13 +16,13 @@
 
 ## 安装到 Rex
 
-在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.1 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.1/install.sh)。
+在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.2 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.2/install.sh)。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.1/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.2/install.sh | bash
 ```
 
-脚本从 v0.1.1 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
+脚本从 v0.1.2 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
 
 自动安装运行时支持 macOS 和 Linux 的 ARM64、x86-64 设备，需要 curl、unzip 和 sha256sum 或 shasum。其他平台请自行提供兼容的 Bun。
 
@@ -135,6 +135,7 @@ bun install --frozen-lockfile
 | `folders` | 目录名、字重、图标轮廓、展开填色和变更圆点 |
 | `ui` | 面板、标题栏、文字、选中背景、悬停背景和操作提示 |
 | `popup` | 筛选菜单和快捷键浮层 |
+| `syntax` | `enabled` 控制语法高亮。可分别调整 `keyword`、`type`、`function`、`string`、`literal`、`comment`、`property` 和 `operator` 的颜色 |
 | `diff` | 增删统计、行背景、行号区域、行内差异高亮、滚动条轨道和滑块 |
 | `fallbackIcons` | Nerd Font 文件图标的颜色。Zed Seti 的 SVG 保留原配色 |
 
@@ -157,6 +158,12 @@ bun install --frozen-lockfile
 在 Mac 上，如果横滑时 Rex 侧边栏跟着开合，按住 `⌥ Option` 再横滑，也可以直接在标签栏上上下滚动。想把普通横滑留给内容，可在 Rex 的 [Settings → Interface → Window](https://www.superlogical.com/rex/docs/reference/mac-settings) 中将侧边栏手势改为 Option-swipe。此设置会影响整个 Rex 客户端。
 
 分屏和放大预览都可以点击模式名称或按数字键切换。切换时尽量保持当前工作区行的位置。变更文件首次使用默认选中 Diff，之后新标签沿用最近一次手动选择的模式。未修改的普通文件只显示 File。
+
+File、Diff 和 Full Diff 默认根据文件名自动高亮。内置的 [PrismJS](https://github.com/PrismJS/prism) 在本机运行，无需另装插件。[支持的语言](src/tui/syntax.ts)包括 JavaScript、TypeScript、JSX、TSX、Swift、Kotlin、C/C++、Python、Rust、Go、Shell 和 JSON 等。Markdown 的 Preview 也会高亮标注了语言的代码块，例如 `ts`、`swift` 和 `python`。
+
+![Rex 文件预览中的 TypeScript 语法高亮](docs/screenshots/syntax.png)
+
+每个 Diff 片段独立解析，保留增删行底色和行内差异标记。无法识别语言时保留原文。预览超过 12,000 行、待解析文本超过 262,144 个 UTF-16 代码单元、解析超过 1.5 秒或着色片段超过 60,000 个时，面板会跳过高亮。可在[个人主题](#自定义主题)中设置 `"syntax": { "enabled": false }` 关闭高亮。
 
 Markdown 文件（`.md`、`.markdown`）多一个 Preview 标签，窄窗格下简写为 MD。未修改的文档默认显示排版，按 `1` 可看源码。修改过的文档首次沿用普通文件的模式。Markdown 单独记录模式，切换时不影响其他文件。已删除的文件保留原有的差异查看方式。
 

@@ -6,6 +6,7 @@ import type { PreviewMode } from '../core/review'
 import { usePointer } from './pointer'
 import { palette as c } from '../theme/theme'
 import { Button } from './controls'
+import { syntaxParts, type Highlight } from './syntax'
 import { clamp, clip } from './layout'
 
 export type DisplayMode = PreviewMode | 'markdown' | 'image'
@@ -197,12 +198,14 @@ const bold = Attr.BOLD
 
 export function PreviewLine({
   plain,
+  syntax,
   line,
   width,
   pan,
   digits,
 }: {
   plain: boolean
+  syntax?: Highlight[]
   line: Line
   width: number
   pan: number
@@ -210,6 +213,20 @@ export function PreviewLine({
 }) {
   const { type, body } = line
   const content = pan ? Array.from(body).slice(pan).join('') : body
+  const offset = body.length - content.length
+  function paint(code: string, bg?: string) {
+    if (!syntax && !line.mark) return code
+    // Diff marks and panning count code points, while Prism uses UTF-16 offsets.
+    let mark: [number, number] | undefined
+    if (line.mark) {
+      const chars = Array.from(code)
+      const column = (n: number) => chars.slice(0, Math.max(0, n - pan)).join('').length
+      mark = [column(line.mark[0]), column(line.mark[1])]
+    }
+    return syntaxParts(code, syntax, offset, mark, bg).map(({ text, fg, bg }, i) => (
+      <span key={i} fg={fg} bg={bg}>{text}</span>
+    ))
+  }
   if (plain) {
     const number = String(line.after ?? '').padStart(digits)
     return (
@@ -229,7 +246,7 @@ export function PreviewLine({
           selectionBg={c.ui.accent}
           selectionFg={c.ui.background}
         >
-          {clip(content, width - digits - 7)}
+          {paint(clip(content, width - digits - 7))}
         </text>
       </box>
     )
@@ -254,9 +271,6 @@ export function PreviewLine({
   const gutter =
     width < 44 ? number(line.after ?? line.before) : number(line.before) + ' ' + number(line.after)
   const code = clip(content, width - gutter.length - 6)
-  const chars = Array.from(code)
-  const start = Math.max(0, (line.mark?.[0] ?? 0) - pan)
-  const end = Math.max(0, (line.mark?.[1] ?? 0) - pan)
   const sign = added ? '+' : deleted ? '−' : ' '
   const accent = added ? c.diff.added : deleted ? c.diff.removed : c.ui.dim
   return (
@@ -281,11 +295,7 @@ export function PreviewLine({
         selectionBg={c.ui.accent}
         selectionFg={c.ui.background}
       >
-        {chars.slice(0, start).join('')}
-        <span bg={added ? c.diff.addedHighlight : c.diff.removedHighlight} fg={c.ui.bright}>
-          {chars.slice(start, end).join('')}
-        </span>
-        {chars.slice(end).join('')}
+        {paint(code, added ? c.diff.addedHighlight : c.diff.removedHighlight)}
       </text>
     </box>
   )

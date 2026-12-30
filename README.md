@@ -16,13 +16,13 @@ Rex Changes is an independent [OpenTUI](https://github.com/anomalyco/opentui) an
 
 ## Install in Rex
 
-Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.1 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.1/install.sh) first.
+Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.2 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.2/install.sh) first.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.1/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.2/install.sh | bash
 ```
 
-The installer downloads the matching v0.1.1 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
+The installer downloads the matching v0.1.2 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
 
 Automatic runtime setup supports macOS and Linux on ARM64 and x86-64. It uses curl, unzip and sha256sum or shasum. On other systems, provide a compatible Bun yourself.
 
@@ -112,6 +112,14 @@ Switching worktrees keeps the filter, layout and split ratio. It closes the old 
 
 The panel checks for changes in the background every two seconds and skips unchanged views. It pauses on terminal blur and checks again on focus. Diff shows the net change against HEAD, including staged and unstaged edits. Untracked files appear as additions. Green means added, orange modified, red with a strike deleted, and lilac renamed. Git may report a rename as a deletion and an addition. Blue folders contain changes.
 
+## Syntax highlighting
+
+File, Diff and Full Diff highlight code automatically. Markdown Preview uses the language after the opening fence, such as `ts`, `swift` or `python`. [PrismJS](https://github.com/PrismJS/prism) runs locally and ships with the panel. No extra plugin or runtime download is needed for highlighting.
+
+![TypeScript syntax colors in a Rex file preview](docs/screenshots/syntax.png)
+
+The [language list](src/tui/syntax.ts) includes JavaScript, TypeScript, JSX, TSX, Swift, Kotlin, C/C++, Python, Rust, Go, shell scripts and JSON. Each diff hunk has its own syntax context. Unsupported languages, large previews and slow parses keep the original text and diff markings.
+
 ## Appearance and limits
 
 From a source checkout or the installed app directory (`${XDG_DATA_HOME:-$HOME/.local/share}/rex-changes/app`), run `./changes --init-theme` to create `~/.config/rex-changes/theme.json` without overwriting an existing file. Override any subset of the [default theme](src/theme/theme.default.json), run `./changes --check-theme` and reopen the panel.
@@ -119,10 +127,12 @@ From a source checkout or the installed app directory (`${XDG_DATA_HOME:-$HOME/.
 ```json
 {
   "folders": { "changed": "#e5c18b", "showDot": true },
-  "files": { "unchanged": "#999999" }
+  "files": { "unchanged": "#999999" },
+  "syntax": { "enabled": true, "keyword": "#c79af2", "string": "#a6d68b" }
 }
 ```
 
+- Set `syntax.enabled` to `false` to turn off syntax colors. Highlighting skips previews over 12,000 rows or 262,144 UTF-16 code units of input and stops after 1.5 seconds or 60,000 colored spans.
 - Theme settings respect `XDG_CONFIG_HOME`. Text and Markdown mode names are saved under `~/.local/state/rex-changes` or `$XDG_STATE_HOME/rex-changes`.
 - Minimum size is 28 columns by 7 rows. Image support depends on the terminal. Zed’s locally installed Seti icons are optional. Use a Nerd Font for fallback glyphs.
 - Text file previews are limited to 2 MiB, lines to 4,096 characters and individual Git outputs to 32 MiB. Images are limited to 16 MiB and 40 megapixels. Only the first frame or page is shown.

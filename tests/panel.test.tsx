@@ -7,6 +7,7 @@ import { act, useState } from 'react'
 import { ImageRenderable, RGBA, TextAttributes } from '@opentui/core'
 import { testRender } from '@opentui/react/test-utils'
 import { Panel } from '../src/tui/panel'
+import { syntaxInput, syntaxParts } from '../src/tui/syntax'
 import { markdownRows } from '../src/tui/markdown'
 import { resolveMarkdownLink } from '../src/core/markdownLink'
 import { fileIcon, GraphicIcons, Icon, iconPng } from '../src/tui/icons'
@@ -1511,4 +1512,89 @@ test('preview selection copies only on a keypress and excludes gutters across mo
   } finally {
     await act(async () => { await view.dispose() })
   }
+})
+
+test('syntax highlighting preserves text, selection and both levels of diff backgrounds', async () => {
+  const file = { path: 'app.ts', state: 'changed' as const, code: 'M' }
+  const before = 'const title = "🍊旧值"'
+  const after = 'const title = "🍊新值"'
+  const copied: string[] = []
+  const view = await testRender(
+    <Panel
+      source={{
+        snapshot: () => ({ branch: 'main', rows: [file], allFiles: [file] }),
+        preview: (_, mode) => mode === 'file'
+          ? ['/* note', 'continued */', after, 'const count = 42']
+          : ['@@ -1,2 +1,2 @@', '-' + before, '+' + after, ' const count = 42'],
+      }}
+      initialPath={file.path}
+      onClose={() => {}}
+      copyText={async (text) => {
+        copied.push(text)
+        return 'copied'
+      }}
+    />,
+    { width: 80, height: 38 }
+  )
+  async function interact(fn: () => unknown) {
+    await act(async () => { await fn() })
+    await act(async () => { await view.flush() })
+  }
+  const rows = () => view.captureCharFrame().split('\n')
+  const y = (line: string) => rows().findIndex((r) => r.includes(line))
+  function spans(line: string) {
+    return view.captureSpans().lines[y(line)]?.spans ?? []
+  }
+  function hasColor(line: string, token: string, color: string) {
+    return spans(line).some((s) => s.text.includes(token) && s.fg.equals(RGBA.fromHex(color)))
+  }
+  try {
+    await interact(() => view.flush())
+    await interact(() => view.mockInput.pressKey(' '))
+    for (const mode of ['1', '2', '3']) {
+      await interact(() => view.mockInput.pressKey(mode))
+      const original = view.captureCharFrame()
+      for (let i = 0; i < 80 && !hasColor(after, 'const', palette.syntax.keyword); i++)
+        await interact(() => Bun.sleep(15))
+      expect(view.captureCharFrame()).toBe(original)
+      expect(hasColor(after, 'const', palette.syntax.keyword)).toBe(true)
+      expect(hasColor(after, '🍊', palette.syntax.string)).toBe(true)
+      expect(hasColor('count =', '42', palette.syntax.literal)).toBe(true)
+      if (mode === '1') {
+        expect(hasColor('continued', 'continued', palette.syntax.comment)).toBe(true)
+      } else {
+        expect(hasColor(before, 'const', palette.syntax.keyword)).toBe(true)
+        for (const [line, word, base, mark] of [
+          [before, '旧', palette.diff.removedLine, palette.diff.removedHighlight],
+          [after, '新', palette.diff.addedLine, palette.diff.addedHighlight],
+        ]) {
+          expect(spans(line).some((s) => s.text === word && s.bg.equals(RGBA.fromHex(mark)))).toBe(true)
+          expect(spans(line).some((s) => s.text === 'const' && s.bg.equals(RGBA.fromHex(base)))).toBe(true)
+        }
+      }
+    }
+    const row = y(after)
+    const x = rows()[row]!.indexOf(after)
+    await interact(() => view.mockMouse.drag(x, row, x + Bun.stringWidth(after) - 1, row))
+    await interact(() => view.mockInput.pressKey('c'))
+    expect(copied).toEqual([after])
+  } finally {
+    await act(async () => { await view.dispose() })
+  }
+})
+
+test('syntax input is bounded, uses allowlisted grammars and respects wrapped Markdown fences', () => {
+  const line = { type: 'context' as const, body: 'const value = "🍊"' }
+  expect(syntaxInput('file.unknown', [line])).toEqual([])
+  expect(syntaxInput('app.ts', Array(12001).fill(line))).toEqual([])
+  expect(syntaxInput('app.ts', Array(70).fill({ ...line, body: 'a'.repeat(4096) }))).toEqual([])
+  for (const [file, lang] of [['View.swift', 'swift'], ['Main.kt', 'kotlin'], ['UI.tsx', 'tsx'], ['Makefile', 'makefile']])
+    expect(syntaxInput(file, [line])[0]?.language).toBe(lang)
+  const rows = markdownRows('text\n\n```ts\n' + line.body + '\n```\n\n```constructor\nplain\n```', 11)
+  const input = syntaxInput('doc.md', rows)
+  expect(input.map((r) => r.body).join('')).toBe(line.body)
+  expect(input[1]).toMatchObject({ language: 'typescript', wrapped: true })
+  const parts = syntaxParts('llo world', [[0, 5, 'string']], 2)
+  expect(parts[0]).toMatchObject({ text: 'llo', fg: palette.syntax.string })
+  expect(parts.map((p) => p.text).join('')).toBe('llo world')
 })

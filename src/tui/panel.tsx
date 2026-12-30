@@ -34,6 +34,7 @@ import { ShortcutMenu, shortcutLayout, MenuOptions, useMenuEdges } from './menus
 import { WorktreeMenu, worktreeLayout } from './worktrees'
 import { GraphicIcons, useGraphicIcons } from './icons'
 import { PointerContext, usePanelPointer, usePointer } from './pointer'
+import { useSyntax } from './syntax'
 import { previewSelection } from './selection'
 import { changeRows } from '../core/tree'
 
@@ -314,6 +315,7 @@ function PanelContent({
     [document, paneW]
   )
   const lines = rendered ?? sourceLines
+  const syntax = useSyntax(file?.path ?? '', lines)
   const offset = clamp(scroll, lines.length - previewH)
   const visible = lines.slice(offset, offset + previewH)
   const scrollable = lines.length > previewH
@@ -927,10 +929,17 @@ function PanelContent({
                 <box ref={viewport} width={previewWidth} height={previewH}>
                   {visible.map((line, i) =>
                     'parts' in line ? (
-                      <MarkdownLine key={offset + i} line={line} onLink={followLink} onHint={setTabHint} />
+                      <MarkdownLine
+                        key={offset + i}
+                        line={line}
+                        syntax={syntax?.[offset + i]}
+                        onLink={followLink}
+                        onHint={setTabHint}
+                      />
                     ) : (
                       <PreviewLine
                         plain={activeMode === 'file'}
+                        syntax={syntax?.[offset + i]}
                         key={offset + i}
                         line={line}
                         width={previewWidth}

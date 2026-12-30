@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.2)
+
+- Highlight code in File, Diff and Full Diff, plus tagged code blocks in Markdown Preview. Language grammars ship with the app.
+- Keep word-level diff highlights, line backgrounds and text selection. Parse code in a background worker and fall back to plain text for large or slow inputs.
+- Customize eight syntax colors in `theme.json` or turn them off with `syntax.enabled`.
+
+![TypeScript syntax colors in Rex Changes](docs/screenshots/syntax.png)
+
 ## [0.1.1](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.1)
 
 - Drag to select text in File, Diff, Full Diff and Markdown previews. Press `c` or `Ctrl+C` to copy. Releasing the mouse leaves the clipboard untouched.

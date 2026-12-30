@@ -22,6 +22,7 @@ test('personal theme supports partial overrides, validation and non-destructive 
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(defaults)
     const overrides = JSON.stringify({
       files: { modified: '#FFEEDD', strikethroughDeleted: false },
+      syntax: { enabled: false, keyword: '#CCDDEE' },
       folders: { bold: false, showDot: false, changed: '#BBCCDD' },
     })
     writeFileSync(path, overrides)
@@ -41,6 +42,7 @@ test('personal theme supports partial overrides, validation and non-destructive 
       showDot: false,
       changed: '#bbccdd',
     })
+    expect(custom.palette.syntax).toEqual({ ...defaults.syntax, enabled: false, keyword: '#ccddee' })
     expect(custom.palette.diff).toEqual(defaults.diff)
     writeFileSync(
       path,

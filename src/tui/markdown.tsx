@@ -4,11 +4,12 @@ import { headingSlug } from '../core/markdownLink'
 import { marked, type Token, type MarkedToken, type Tokens } from 'marked'
 import { usePointer } from './pointer'
 import { palette as c } from '../theme/theme'
+import { syntaxParts, type Fence, type Highlight } from './syntax'
 import { clean } from '../core/diff'
 
 type Style = { fg?: string; bg?: string; attributes?: number; href?: string }
 type Part = Style & { text: string }
-type Row = { after: number; parts: Part[]; background?: string; heading?: string }
+type Row = { after: number; parts: Part[]; background?: string; heading?: string; code?: Fence }
 const accent = { fg: c.ui.accent }
 const rule = { fg: c.diff.divider }
 const strong = { fg: c.ui.bright, attributes: Attr.BOLD }
@@ -186,9 +187,18 @@ export function markdownRows(text: string, width: number): Row[] {
         case 'code': {
           if (t.lang) add([{ ...accent, text: ' ' + t.lang }], line, c.ui.header)
           const first = line + Number(!t.codeBlockStyle)
-          t.text
-            .split('\n')
-            .forEach((s: string, i: number) => add([{ text: ' ' + s }], first + i, c.ui.header))
+          const language = t.lang?.split(/\s+/)[0]
+          t.text.split('\n').forEach((s: string, i: number) => {
+            const start = rows.length
+            add([{ text: ' ' + s }], first + i, c.ui.header)
+            if (!language) return
+            for (let n = start; n < rows.length; n++) {
+              const row = rows[n]!
+              const wrapped = n > start
+              const body = row.parts.at(-1)?.text.slice(wrapped ? 0 : 1) ?? ''
+              row.code = { language, body, wrapped }
+            }
+          })
           break
         }
         case 'table':
@@ -231,10 +241,12 @@ export function markdownRows(text: string, width: number): Row[] {
 
 export function MarkdownLine({
   line,
+  syntax,
   onLink,
   onHint,
 }: {
   line: Row
+  syntax?: Highlight[]
   onLink: (href: string) => void
   onHint: (hint: string) => void
 }) {
@@ -249,6 +261,9 @@ export function MarkdownLine({
       if (x < 0) return part.href
     }
   }
+  const parts = syntax && line.code
+    ? [...line.parts.slice(0, -1), { text: line.code.wrapped ? '' : ' ' }, ...syntaxParts(line.code.body, syntax)]
+    : line.parts
   const events = line.parts.some((p) => p.href !== undefined)
     ? {
         onMouseDown(e: MouseEvent) {
@@ -283,7 +298,7 @@ export function MarkdownLine({
         selectionFg={c.ui.background}
         {...events}
       >
-        {line.parts.map(({ text, href, ...style }, i) => (
+        {parts.map(({ text, href, ...style }: Part, i) => (
           <span key={i} {...style}>
             {clean(text)}
           </span>

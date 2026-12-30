@@ -37,6 +37,17 @@
     "active": "#30435a",
     "keyText": "#acd6fa"
   },
+  "syntax": {
+    "enabled": true,
+    "keyword": "#c79af2",
+    "type": "#e6bd77",
+    "function": "#72bafa",
+    "string": "#a6d68b",
+    "literal": "#f2ad76",
+    "comment": "#8c9ba7",
+    "property": "#89d4d2",
+    "operator": "#a6b7cc"
+  },
   "diff": {
     "divider": "#393939",
     "scrollTrack": "#35383c",
