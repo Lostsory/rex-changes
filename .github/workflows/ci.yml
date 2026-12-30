@@ -20,7 +20,7 @@ jobs:
         with:
           bun-version: 1.3.5
       - run: bun install --frozen-lockfile
-      - run: sh -n changes && sh -n scripts/demo.sh
+      - run: bash -n install.sh && sh -n changes && sh -n scripts/demo.sh
       - run: bun run check
       - run: bun test
       - run: bun pm pack --dry-run

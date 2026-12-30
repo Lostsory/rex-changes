@@ -16,7 +16,8 @@ const end = '-- <<< rex-changes <<<'
 const binding = 'rex.bind("alt+cmd+g", "git_changes")'
 const usage = 'Usage: rex-changes install [--no-shortcut] | update | uninstall | --demo | --version'
 
-function run(cmd: string[], cwd = root) {
+// Self-uninstall moves the app directory away before the final Rex check and reload.
+function run(cmd: string[], cwd = homedir()) {
   const p = Bun.spawnSync(cmd, { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
   if (!p.success) throw Error(p.stderr.toString().trim() || p.stdout.toString().trim() || cmd.join(' ') + ' failed')
   return p.stdout.toString()

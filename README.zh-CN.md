@@ -10,13 +10,30 @@
 
 ## 安装到 Rex
 
-在本机 macOS 的 Rex 终端中操作，确保已安装 Git、[Bun](https://bun.com/) 和 Rex CLI，且本地 Rex 服务正在运行。已验证 Bun 1.3.5、Git 2.54 和 Rex Server 1.0.1。目前需要仓库访问权限，尚未发布 npm 包。
+在本机 Rex 终端中操作，确保已安装 Git 和 [Bun](https://bun.com/)。仓库目前是私有的，请用有访问权限的账号登录 [GitHub CLI](https://cli.github.com/)。执行前可以先查看[安装脚本](install.sh)。
+
+```bash
+gh api -H Accept:application/vnd.github.raw repos/Lostsory/rex-changes/contents/install.sh | bash
+```
+
+仓库公开后，也可以直接使用 curl，无需 GitHub CLI。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/main/install.sh | bash
+```
+
+脚本会将 main 分支下载到临时目录并运行安装器，无需手动克隆仓库或全局安装 npm 包。已在 macOS 上验证 Bun 1.3.5、Git 2.54 和 Rex Server 1.0.1。
+
+<details>
+<summary>从源码目录安装</summary>
 
 ```sh
 git clone https://github.com/Lostsory/rex-changes.git
 cd rex-changes
 bun scripts/cli.ts install
 ```
+
+</details>
 
 聚焦 Git 工作树中的终端，按 **⌥⌘G**，或按 **⇧⌘P** 搜索 **Git Changes**，也可以运行 `rex do git_changes`。工具根据前台进程的工作目录定位工作树，在右侧打开占宽 38% 的窗格。同一标签页、同一工作树内再次触发会聚焦已有面板。
 
@@ -26,7 +43,13 @@ bun scripts/cli.ts install
 
 ### 更新和卸载
 
-在源码目录运行以下命令更新，重新打开窗格后生效。
+使用一行命令安装时，把末尾的 `| bash` 换成 `| bash -s -- update` 即可更新，重新打开窗格后生效。安装时不需要快捷键可换成 `| bash -s -- --no-shortcut`。离线卸载可直接运行本机的安装管理脚本。
+
+```sh
+bun "${XDG_DATA_HOME:-$HOME/.local/share}/rex-changes/app/scripts/cli.ts" uninstall
+```
+
+如果从源码安装，可以在源码目录运行以下命令更新。
 
 ```sh
 git pull --ff-only
@@ -42,6 +65,8 @@ bun scripts/cli.ts uninstall
 卸载会移除安装目录和受管理的配置段，保留配置备份、主题、阅读偏好和源码目录。如果 `XDG_DATA_HOME` 为绝对路径，安装器会使用该目录。更新和卸载时请沿用安装时的数据目录与 Rex 配置路径。
 
 ### 免配置体验
+
+在源码目录中运行以下命令。
 
 ```sh
 bun install --frozen-lockfile
@@ -175,6 +200,7 @@ Markdown 文件（`.md`、`.markdown`）多一个 Preview 标签，窄窗格下�
 bun run check
 bun test
 bun pm pack --dry-run
+bash -n install.sh
 sh -n changes
 sh -n scripts/demo.sh
 ```
