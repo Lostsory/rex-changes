@@ -18,6 +18,27 @@ export function root(dir = process.cwd()) {
   return git(dir, ['rev-parse', '--show-toplevel']).replace(/\n$/, '')
 }
 
+export function commonDirectory(dir) {
+  return realpathSync(git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).replace(/\n$/, ''))
+}
+
+export function listWorktrees(common) {
+  // NUL-delimited records preserve whitespace even for paths containing newlines.
+  const result = []
+  for (const record of git(common, ['worktree', 'list', '--porcelain', '-z']).split('\0\0')) {
+    const fields = record.split('\0')
+    if (!fields[0].startsWith('worktree ') || fields.includes('bare')) continue
+    const path = fields[0].slice('worktree '.length)
+    const branch = fields.find(f => f.startsWith('branch '))?.slice(7).replace(/^refs\/heads\//, '')
+    const head = fields.find(f => f.startsWith('HEAD '))?.slice(5, 13)
+    result.push({
+      path, branch: branch ?? ('Detached · ' + (head ?? 'HEAD')),
+      unavailable: fields.some(f => f === 'prunable' || f.startsWith('prunable ')),
+    })
+  }
+  return result
+}
+
 // Porcelain v2 uses NUL records so tabs, spaces and newlines in names are preserved.
 function status(dir) {
   const records = git(dir, ['status','--porcelain=v2','--branch','--no-ahead-behind',

@@ -8,6 +8,8 @@ import {
   type FileChange,
   type PreviewMode,
   type ReviewSource,
+  type WorkingTree,
+  type Worktree,
 } from '../core/review'
 import { clean } from '../core/diff'
 import { resolveMarkdownLink, headingSlug } from '../core/markdownLink'
@@ -28,6 +30,7 @@ import { markdownRows, MarkdownLine } from './markdown'
 import { imageKind, ImagePreview, useImagePreview } from './imagePreview'
 import { Button, HeaderButton, RowGap, click } from './controls'
 import { ShortcutMenu, shortcutLayout, MenuOptions, useMenuEdges } from './menus'
+import { WorktreeMenu, worktreeLayout } from './worktrees'
 import { GraphicIcons, useGraphicIcons } from './icons'
 import { PointerContext, usePanelPointer, usePointer } from './pointer'
 import { changeRows } from '../core/tree'
@@ -41,6 +44,7 @@ function isMarkdown(file?: FileChange) {
 
 type PanelProps = {
   source: ReviewSource
+  onWorktreeChange?: (path: string) => void
   openWebLink?: (url: string) => Promise<boolean>
   initialPath?: string
   previewPreference?: {
@@ -52,16 +56,42 @@ type PanelProps = {
   onClose: () => void
 }
 
+type Checkout = {
+  source: ReviewSource
+  tree: WorkingTree
+  filter: Filter
+  treeView: boolean
+  splitRatio: number
+}
+
 export function Panel(props: PanelProps) {
   const pointer = usePanelPointer()
+  const [checkout, setCheckout] = useState<Checkout>()
+  const source = checkout?.source ?? props.source
   return (
     <PointerContext.Provider value={pointer}>
-      <PanelContent {...props} />
+      <PanelContent
+        {...props}
+        key={source.worktrees?.current}
+        source={source}
+        initialPath={checkout ? undefined : props.initialPath}
+        checkout={checkout}
+        onSwitch={setCheckout}
+      />
     </PointerContext.Provider>
   )
 }
 
-function PanelContent({ source, initialPath, previewPreference, onClose, openWebLink }: PanelProps) {
+function PanelContent({
+  source,
+  initialPath,
+  previewPreference,
+  onClose,
+  openWebLink,
+  checkout,
+  onSwitch,
+  onWorktreeChange,
+}: PanelProps & { checkout?: Checkout; onSwitch: (next: Checkout) => void }) {
   const { width: w, height: h } = useTerminalDimensions()
   const pointer = usePointer()
   function scrollWheel(move: (n: number) => void) {
@@ -78,9 +108,9 @@ function PanelContent({ source, initialPath, previewPreference, onClose, openWeb
   const stride = h >= 40 ? 2 : 1
   const renderer = useRenderer()
   const graphics = useGraphicIcons()
-  const [tree, setTree] = useState(() => readState(source))
-  const [filter, setFilter] = useState<Filter>('All files')
-  const [treeView, setTreeView] = useState(true)
+  const [tree, setTree] = useState<ReturnType<typeof readState>>(() => checkout?.tree ?? readState(source))
+  const [filter, setFilter] = useState<Filter>(checkout?.filter ?? 'All files')
+  const [treeView, setTreeView] = useState(checkout?.treeView ?? true)
   const [folded, setFolded] = useState(() => {
     const closed = new Set<string>()
     if (tree.allFiles.length * stride <= h - listHeader) return closed
@@ -101,13 +131,13 @@ function PanelContent({ source, initialPath, previewPreference, onClose, openWeb
   const [top, setTop] = useState(0)
   const [freeScroll, setFreeScroll] = useState(false)
   const [mode, setMode] = useState<'list' | 'peek' | 'full'>('list')
-  const [splitRatio, setSplitRatio] = useState(0.55)
+  const [splitRatio, setSplitRatio] = useState(checkout?.splitRatio ?? 0.55)
   const [previewMode, setPreviewMode] = useState<PreviewMode>(() => previewPreference?.load() ?? 'diff')
   const [markdownMode, setMarkdownMode] = useState(() => previewPreference?.loadMarkdown?.())
   const [tabHint, setTabHint] = useState('')
   const anchor = useRef<number | undefined>(undefined)
   const [jump, setJump] = useState<{ path: string; fragment: string }>()
-  const [menu, setMenu] = useState<'filter' | 'keys'>()
+  const [menu, setMenu] = useState<'filter' | 'keys' | Worktree[]>()
   const [filterFocus, focusFilter] = useState<Filter>()
   const [notice, say] = useState(themeIssues.length ? 'Check theme.json' : '')
   const refresh = () => setTree(readState(source))
@@ -178,6 +208,9 @@ function PanelContent({ source, initialPath, previewPreference, onClose, openWeb
   const help = shortcutLayout(w, h)
   const helpEdges = useMenuEdges(graphics && !tiny && w >= 28, help.width, renderer.resolution, w, h)
   const filterOpen = !detail && menu === 'filter'
+  const worktrees = source.worktrees
+  const choices = !detail && Array.isArray(menu) ? menu : undefined
+  const picker = choices && worktreeLayout(w, h, choices.length)
   const filterTop = headH - (tiny ? 0 : 1)
   const filterBorder = h - filterTop >= filters.length + 2
   const spaced = h - filterTop >= filters.length * 2 + 1
@@ -224,6 +257,7 @@ function PanelContent({ source, initialPath, previewPreference, onClose, openWeb
   const previewH = Math.max(1, space - upperH - (split ? previewHeader : 0))
   const previewY = headH + upperH + (tallPreview ? 1 : 0)
   const coveredTitle =
+    (picker && previewY < picker.top + picker.height) ||
     (helpOpen && previewY < help.top + help.height) ||
     (filterOpen && previewY < filterTop + filterHeight)
   const columns = useMemo(() => {
@@ -302,6 +336,26 @@ function PanelContent({ source, initialPath, previewPreference, onClose, openWeb
     focusFilter(undefined)
     say('')
     setTabHint('')
+  }
+  function toggleWorktrees() {
+    cancel()
+    setHoverPath(undefined)
+    if (!worktrees || choices) return
+    try {
+      const items = worktrees.list()
+      if (items.length) setMenu(items)
+      else say('No worktrees')
+    } catch {
+      say('Cannot list worktrees')
+    }
+  }
+  function switchWorktree(path: string) {
+    if (!worktrees || path === worktrees.current) return cancel()
+    // Load before replacing the keyed view so a failed switch keeps the old tabs and subscription.
+    const next = worktrees.open(path)
+    const tree = next.snapshot()
+    onWorktreeChange?.(path)
+    onSwitch({ source: next, tree, filter, treeView, splitRatio })
   }
   function changePreview(next: DisplayMode, padding: number) {
     const n = clamp(padding, 99)
@@ -456,6 +510,8 @@ function PanelContent({ source, initialPath, previewPreference, onClose, openWeb
     }
     if (k.ctrl || k.meta) return
     if (key === 'escape' || key === 'backspace') return menu ? cancel() : back()
+    if (key === 't' && !detail && worktrees && !k.repeated) return toggleWorktrees()
+    if (choices) return
     if (showDiff && !menu && file) {
       if (key === 'w' && !k.repeated) return closeTab(file.path)
       if (k.sequence === '{' || k.sequence === '}') {
@@ -621,6 +677,9 @@ function PanelContent({ source, initialPath, previewPreference, onClose, openWeb
           >
             <Heading
               projectName={source.projectName}
+              tall={roomy}
+              onWorktrees={worktrees && toggleWorktrees}
+              expanded={!!choices}
               count={showAll ? allFiles.length : rows.length}
               showAll={showAll}
               branch={branch}
@@ -672,6 +731,7 @@ function PanelContent({ source, initialPath, previewPreference, onClose, openWeb
             const y = headH + i * stride
             const iconRight = 4 + Math.min(treeView ? entry.depth * 2 : 0, Math.floor(w / 4))
             const covered =
+              (picker && y < picker.top + picker.height) ||
               (filterOpen && y < filterTop + filterHeight) ||
               (helpOpen && y < help.top + help.height && iconRight > w - help.width - 1)
             const row = {
@@ -791,7 +851,7 @@ function PanelContent({ source, initialPath, previewPreference, onClose, openWeb
           )}
         </box>
       )}
-      {(filterOpen || helpOpen) && (
+      {(filterOpen || helpOpen || choices) && (
         <box
           position="absolute"
           top={0}
@@ -801,7 +861,14 @@ function PanelContent({ source, initialPath, previewPreference, onClose, openWeb
           zIndex={10}
           onMouseDown={click(cancel)}
         >
-          {helpOpen ? (
+          {picker && choices && worktrees ? (
+            <WorktreeMenu
+              layout={picker}
+              items={choices}
+              current={worktrees.current}
+              onSelect={switchWorktree}
+            />
+          ) : helpOpen ? (
             <ShortcutMenu layout={help} edges={helpEdges} onClose={cancel} />
           ) : (
             <box

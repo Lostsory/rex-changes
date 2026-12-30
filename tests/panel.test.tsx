@@ -740,10 +740,13 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
   const dir = execFileSync('sh', [import.meta.dir + '/../scripts/demo.sh'], { encoding: 'utf8' }).trim()
   const index = () => execFileSync('git', ['-C', dir, 'ls-files', '--stage'], { encoding: 'utf8' })
   const before = index()
+  const switches: string[] = []
+  const other = join(dirname(dir), 'notifications-main')
   let closed = false
   const view = await testRender(
     <Panel
       source={openRepository(dir + '/src/settings')}
+      onWorktreeChange={(path) => switches.push(path)}
       initialPath="src/components/theme.ts"
       onClose={() => {
         closed = true
@@ -826,7 +829,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(frame()).toContain('rename to src/components/Tag.tsx')
     await click('Hide Diff')
     const headerY = locate('Files (18)').y
-    for (const label of ['notifications  Files (18)', 'feature/notifications', '↻', '?']) {
+    for (const label of ['notifications ▾  Files (18)', 'feature/notifications', '↻', '?']) {
       expect(locate(label).y).toBe(headerY)
     }
     const refresh = locate('↻')
@@ -1147,7 +1150,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(locate('━━━━━━').y).toBe(13)
     await click('Hide Diff')
     await interact(() => view.resize(28, 8))
-    expect(locate('↻').y).toBe(locate('notifications  (18)').y)
+    expect(locate('↻').y).toBe(locate('notifications ▾  (18)').y)
     await click('All')
     expect(frame()).toContain('Changed')
     expect(frame()).not.toMatch(/staged/i)
@@ -1191,6 +1194,52 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
       await Bun.sleep(100)
     })
     expect(frame()).toContain('View Diff')
+    await press('f')
+    await click('sound.ts')
+    await click('notifications ▾')
+    const firstBranch = locate('✓ feature/notifications').y
+    expect(firstBranch - locate('Worktrees').y).toBe(2)
+    const secondBranch = locate('notifications-main').y - 1
+    expect(secondBranch - firstBranch).toBe(4)
+    function expectItemPadding(y: number, color: string) {
+      const { lines } = view.captureSpans()
+      const edge = (row: number) => lines[row]!.spans.find((s) => s.text.includes('▄'))!
+      const top = edge(y - 1)
+      const bottom = edge(y + 2)
+      expect(top.fg.equals(RGBA.fromHex(color))).toBe(true)
+      expect(bottom.bg.equals(RGBA.fromHex(color))).toBe(true)
+      expect(top.bg.equals(RGBA.fromHex(palette.popup.background))).toBe(true)
+      expect(bottom.fg.equals(RGBA.fromHex(palette.popup.background))).toBe(true)
+    }
+    expectItemPadding(firstBranch, palette.popup.active)
+    await interact(() => mockMouse.moveTo(8, secondBranch))
+    expectItemPadding(secondBranch, palette.ui.buttonHover)
+    await interact(() => mockMouse.click(8, secondBranch + 2))
+    expect(switches).toHaveLength(1)
+    expect(switches[0]).toEndWith('/notifications-main')
+    expect(frame()).toContain('notifications-main ▾  Changes (1)')
+    expect(frame()).not.toContain('sound.ts')
+    await click('defaults.ts')
+    expect(frame()).toContain('defaultTimeout = 5000')
+    await press('t')
+    expect(frame()).toContain('✓ main')
+    await press('ARROW_UP')
+    await press('RETURN')
+    expect(switches).toHaveLength(2)
+    expect(frame()).toContain('notifications ▾  Changes (126)')
+    expect(frame()).not.toContain('defaultTimeout = 5000')
+    await interact(() => view.resize(28, 7))
+    await press('t')
+    expect(frame()).toContain('1 / 2')
+    await interact(() => mockMouse.scroll(5, 3, 'down'))
+    expect(frame()).toContain('2 / 2')
+    // Losing a target between listing and activation must not unload the current checkout.
+    rmSync(other, { recursive: true })
+    await press('RETURN')
+    expect(frame()).toContain('Unavailable')
+    await interact(() => mockMouse.click(0, 0))
+    expect(frame()).not.toContain('Worktrees')
+    expect(switches).toHaveLength(2)
     expect(index()).toBe(before)
     await press('q')
     expect(closed).toBe(true)
@@ -1199,9 +1248,10 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
       await view.dispose()
     })
     rmSync(dir, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
     rmdirSync(dirname(dir))
   }
-})
+}, 15000)
 
 test('image tabs render local Markdown targets, SVG source, binary diffs and broken files', async () => {
   const doc = { path: 'notes.md', state: 'clean' as const, code: '' }

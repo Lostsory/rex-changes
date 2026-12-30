@@ -1,5 +1,7 @@
-import type { FileChange, PreviewMode, WorkingTree } from '../core/review'
+import type { FileChange, PreviewMode, WorkingTree, Worktree } from '../core/review'
 
 export function root(dir?: string): string
+export function commonDirectory(dir: string): string
+export function listWorktrees(common: string): Worktree[]
 export function snapshot(dir: string): WorkingTree
 export function preview(dir: string, file: FileChange, mode?: PreviewMode, context?: number): string[]

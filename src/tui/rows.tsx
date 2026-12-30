@@ -1,4 +1,6 @@
 import { TextAttributes as Attr } from '@opentui/core'
+import { useState } from 'react'
+import { usePointer } from './pointer'
 import { basename, dirname } from 'node:path'
 import { changeTotals, fileStatus, type FileChange } from '../core/review'
 import type { Entry } from '../core/tree'
@@ -29,6 +31,9 @@ export function Heading({
   position,
   notice,
   width,
+  onWorktrees,
+  expanded,
+  tall,
 }: {
   projectName?: string
   count: number
@@ -37,12 +42,18 @@ export function Heading({
   position: string
   notice: string
   width: number
+  onWorktrees?: Action
+  expanded: boolean
+  tall: boolean
 }) {
+  const pointer = usePointer()
+  const [hovered, setHovered] = useState(false)
   const label = (showAll ? 'Files (' : 'Changes (') + count + ')'
   const project = clean(projectName ?? '')
-  const fullLabel = width >= label.length + Math.min(18, Bun.stringWidth(project)) + 2
+  const caret = onWorktrees ? (expanded ? ' ▴' : ' ▾') : ''
+  const fullLabel = width >= label.length + Math.min(18, Bun.stringWidth(project)) + 2 + caret.length
   const suffix = project ? (fullLabel ? '  ' + label : '  (' + count + ')') : ''
-  const title = project ? clip(project, width - suffix.length, true) : label
+  const title = (project ? clip(project, width - suffix.length - caret.length, true) : label) + caret
   const room = width - Bun.stringWidth(title + suffix)
   const remaining = room - 2
   const range = position && remaining >= position.length ? position : ''
@@ -51,10 +62,17 @@ export function Heading({
     ? clip(notice, room - 1)
     : [range, branchRoom >= 6 ? clip(clean(branch), branchRoom, true) : ''].filter(Boolean).join('   ')
   return (
-    <box width={width} height={1} flexDirection="row">
-      <text fg={c.ui.bright} attributes={bold}>
-        {title}
-      </text>
+    <box width={width} height={tall ? 3 : 1} flexDirection="row" alignItems="center">
+      <box
+        height={tall ? 3 : 1}
+        justifyContent="center"
+        onMouseDown={onWorktrees && click(onWorktrees)}
+        {...(onWorktrees && pointer.hover(() => setHovered(true), () => setHovered(false)))}
+      >
+        <text selectable={false} fg={expanded || hovered ? c.ui.accent : c.ui.bright} attributes={bold}>
+          {title}
+        </text>
+      </box>
       {suffix && <text fg={c.ui.secondary}>{suffix}</text>}
       <box flexGrow={1} />
       {right && <text fg={notice ? c.ui.notice : c.ui.secondary}>{right}</text>}

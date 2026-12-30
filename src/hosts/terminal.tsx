@@ -26,6 +26,8 @@ export async function startPanel(directory?: string, initialPath?: string) {
   createRoot(renderer).render(
     <Panel
       source={source}
+      // Rex identifies a running panel by its process directory. Only move this child.
+      onWorktreeChange={(path) => process.chdir(path)}
       openWebLink={openWebLink}
       initialPath={initialPath}
       previewPreference={localPreviewPreference()}

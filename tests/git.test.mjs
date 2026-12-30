@@ -188,3 +188,27 @@ test('worktrees use their own index', () => {
   expect(git('diff','--cached')).toBe('')
   expect(git('-C',tree,'diff','--cached','--name-only')).toBe('a\n')
 })
+
+test('worktree picker preserves unusual paths, detached HEAD and independent snapshots', () => {
+  init()
+  const original = openRepository(dir)
+  const trees = original.worktrees
+  expect(trees.list()).toEqual([{path: root(dir), branch: 'main', unavailable: false}])
+  const name = '链接 worktree\nline'
+  git('worktree','add','-q','--detach',name)
+  const target = root(file(name))
+  const head = git('rev-parse','HEAD').slice(0,8)
+  expect(trees.list()).toContainEqual({path: target, branch: 'Detached · ' + head, unavailable: false})
+  write('a','main edit\n')
+  write(name + '/a','other edit\n')
+  const other = trees.open(target)
+  const read = source => source.preview(source.snapshot().rows.find(f=>f.path === 'a'),'file',3)
+  expect(read(other)).toEqual(['other edit'])
+  expect(read(other.worktrees.open(trees.current))).toEqual(['main edit'])
+  expect(read(original)).toEqual(['main edit'])
+  expect(() => trees.open(file('.git'))).toThrow()
+  renameSync(target, file('moved'))
+  expect(trees.list().find(item => item.path === target)?.unavailable).toBe(true)
+  expect(() => trees.open(target)).toThrow()
+  expect(other.worktrees.open(trees.current).snapshot().branch).toBe('main')
+})

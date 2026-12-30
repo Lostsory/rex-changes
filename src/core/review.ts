@@ -13,11 +13,17 @@ export type FileChange = {
   minus?: number
 }
 export type WorkingTree = { branch: string; rows: FileChange[]; allFiles: FileChange[] }
+export type Worktree = { path: string; branch: string; unavailable: boolean }
 export type PreviewMode = 'file' | 'diff' | 'full'
 
 export interface ReviewSource {
   readonly projectName?: string
   readonly launchPath?: string
+  readonly worktrees?: {
+    current: string
+    list(): Worktree[]
+    open(path: string): ReviewSource
+  }
   snapshot(): WorkingTree
   // File returns plain lines. Diff and Full return unified patches.
   preview(file: FileChange, mode: PreviewMode, context: number): string[]

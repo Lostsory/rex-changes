@@ -78,6 +78,9 @@ printf 'export const iconSize = 16\n' > src/components/Icon.tsx
 printf 'export const tagHeight = 24\n' > src/components/Label.tsx
 git add .
 git commit -qm 'Initial'
+# A second checkout with its own changes for trying the worktree picker.
+git worktree add -q -b main ../notifications-main
+printf 'export const defaultTimeout = 5000\n' > ../notifications-main/src/settings/defaults.ts
 # Keep all five review states together under components.
 git mv src/components/Label.tsx src/components/Tag.tsx
 printf 'export const avatarSize = 32\n' > src/components/Avatar.tsx
