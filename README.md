@@ -16,13 +16,13 @@ Rex Changes is an independent [OpenTUI](https://github.com/anomalyco/opentui) an
 
 ## Install in Rex
 
-Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.0 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.0/install.sh) first.
+Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.1 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.1/install.sh) first.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.1/install.sh | bash
 ```
 
-The installer downloads the matching v0.1.0 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
+The installer downloads the matching v0.1.1 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
 
 Automatic runtime setup supports macOS and Linux on ARM64 and x86-64. It uses curl, unzip and sha256sum or shasum. On other systems, provide a compatible Bun yourself.
 
@@ -98,6 +98,7 @@ The demo creates a temporary Git repository with two working trees. Open `README
 | Click the project name or press `t` | List worktrees by branch and path. A check marks the current one. Select with the mouse or arrows and Enter. |
 | `f` or Tab · `v` | Filter to changed files or show all files · switch tree and list views |
 | Click a file or press Space | Open the preview. Drag the divider to resize. |
+| Drag over preview text, then press `c` or `Ctrl+C` | Copy visible text without line numbers or diff signs. Esc clears the selection. Without a selection, Ctrl+C quits. |
 | `1` · `2` · `3` | Working file · diff with context · full file with changes highlighted |
 | `[` and `]` | Adjust context from 0 to 99 lines per side. The default is 3. |
 | `4` | Render Markdown or view an image. Local links open in tabs. Web links open in the browser when clicked. |

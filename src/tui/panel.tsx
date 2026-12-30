@@ -1,4 +1,4 @@
-import type { MouseEvent } from '@opentui/core'
+import type { BoxRenderable, MouseEvent } from '@opentui/core'
 import { useBlur, useFocus, useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { basename } from 'node:path'
@@ -34,6 +34,7 @@ import { ShortcutMenu, shortcutLayout, MenuOptions, useMenuEdges } from './menus
 import { WorktreeMenu, worktreeLayout } from './worktrees'
 import { GraphicIcons, useGraphicIcons } from './icons'
 import { PointerContext, usePanelPointer, usePointer } from './pointer'
+import { previewSelection } from './selection'
 import { changeRows } from '../core/tree'
 
 const filters = ['All files', 'Changed'] as const
@@ -46,6 +47,7 @@ function isMarkdown(file?: FileChange) {
 type PanelProps = {
   source: ReviewSource
   onWorktreeChange?: (path: string) => void
+  copyText?: (text: string) => Promise<'copied' | 'sent' | 'failed'>
   openWebLink?: (url: string) => Promise<boolean>
   initialPath?: string
   previewPreference?: {
@@ -94,6 +96,7 @@ function PanelContent({
   previewPreference,
   onClose,
   openWebLink,
+  copyText,
   checkout,
   onSwitch,
   onWorktreeChange,
@@ -149,6 +152,7 @@ function PanelContent({
   const [previewMode, setPreviewMode] = useState<PreviewMode>(() => previewPreference?.load() ?? 'diff')
   const [markdownMode, setMarkdownMode] = useState(() => previewPreference?.loadMarkdown?.())
   const [tabHint, setTabHint] = useState('')
+  const [copyHint, setCopyHint] = useState('')
   const anchor = useRef<number | undefined>(undefined)
   const [jump, setJump] = useState<{ path: string; fragment: string }>()
   const [menu, setMenu] = useState<'filter' | 'keys' | Worktree[]>()
@@ -314,6 +318,25 @@ function PanelContent({
   const visible = lines.slice(offset, offset + previewH)
   const scrollable = lines.length > previewH
   const previewWidth = scrollable ? paneW - 2 : paneW
+  const viewport = useRef<BoxRenderable>(null)
+  useLayoutEffect(() => {
+    renderer.clearSelection()
+    setCopyHint('')
+  }, [renderer, file?.path, mode, activeMode, context, offset, pan, previewWidth, previewH, menu])
+  useEffect(() => {
+    function selected() {
+      setCopyHint(previewSelection(renderer.getSelection(), viewport.current) ? 'C · Copy' : '')
+    }
+    renderer.on('selection', selected)
+    return () => {
+      renderer.off('selection', selected)
+    }
+  }, [renderer])
+  useEffect(() => {
+    if (!copyHint) return
+    const timeout = setTimeout(() => setCopyHint(''), 2400)
+    return () => clearTimeout(timeout)
+  }, [copyHint])
   const layout = previewTabs(changed, markdown, paneW - 2, activeMode, pictureKind)
   const modeWidth = showModes ? layout.width : 4
   const imageInfo =
@@ -537,8 +560,24 @@ function PanelContent({
     if (mode === 'full' && h >= 16) return setMode('peek')
     setMode('list')
   }
+  async function copySelection(text: string) {
+    const selection = renderer.getSelection()
+    const status = await copyText?.(text).catch(() => 'failed')
+    if (renderer.getSelection() !== selection) return
+    setCopyHint(status === 'copied' ? 'Copied' : status === 'sent' ? 'Sent to terminal' : 'Copy failed')
+  }
   useKeyboard((k) => {
     const key = k.name
+    if (!menu && showDiff && (key === 'c' || key === 'escape')) {
+      const text = previewSelection(renderer.getSelection(), viewport.current)
+      if (text) {
+        if (key === 'escape') {
+          renderer.clearSelection()
+          setCopyHint('')
+        } else if (!k.repeated) void copySelection(text)
+        return
+      }
+    }
     if (key === 'q' || (k.ctrl && key === 'c')) {
       onClose()
       return
@@ -646,7 +685,10 @@ function PanelContent({
   const modeBar = showModes && (
     <PreviewModes mode={activeMode} context={context} layout={layout} onChange={changePreview} />
   )
-  const showPosition = !notice && w >= modeWidth + position.length + 4
+  // Prefer the copy shortcut over the line range. Keep it visible on narrow splits.
+  const previewHint = copyHint || tabHint
+  const compactCopy = copyHint && paneW < modeWidth + copyHint.length + 6
+  const showPosition = !notice && w >= modeWidth + position.length + (copyHint ? copyHint.length + 6 : 4)
   const fileTabs = (width: number) =>
     file && (
       <FileTabs
@@ -659,7 +701,7 @@ function PanelContent({
         onHint={setTabHint}
       />
     )
-  const splitRange = paneW >= modeWidth + range.length + 4 ? range : ''
+  const splitRange = !copyHint && paneW >= modeWidth + range.length + 4 ? range : ''
   const hintRoom = paneW - modeWidth - splitRange.length - 6
   return (
     <box width={w} height={h} backgroundColor={c.ui.background} flexDirection="column">
@@ -685,16 +727,16 @@ function PanelContent({
             {headerActions}
           </box>
           <box height={1} flexDirection="row" paddingLeft={1} alignItems="center">
-            {notice ? (
-              <text fg={c.ui.notice}>{clip(notice, w - 2)}</text>
+            {notice || compactCopy ? (
+              <text fg={c.ui.notice}>{clip(notice || copyHint, w - 2)}</text>
             ) : (
               modeBar || <text fg={c.ui.secondary}>File</text>
             )}
             <box flexGrow={1} />
-            {!notice && tabHint && hintRoom >= 6 && (
-              <text fg={c.ui.secondary}>{clip(tabHint, hintRoom, true)}</text>
+            {!notice && !compactCopy && previewHint && hintRoom >= 6 && (
+              <text fg={c.ui.secondary}>{clip(previewHint, hintRoom, true)}</text>
             )}
-            {!notice && !tabHint && showModes && sourceMode !== 'file' && (
+            {!notice && !previewHint && showModes && sourceMode !== 'file' && (
               <Totals rows={[file]} room={w - modeWidth - (showPosition ? position.length : 0) - 6} />
             )}
             {showPosition && <text fg={c.ui.secondary}>{'  ' + position + ' '}</text>}
@@ -857,10 +899,14 @@ function PanelContent({
                   />
                 </box>
                 <box height={1} paddingX={1} flexDirection="row">
-                  {modeBar || <text fg={c.ui.secondary}> File</text>}
+                  {compactCopy ? (
+                    <text fg={c.ui.notice}>{copyHint}</text>
+                  ) : (
+                    modeBar || <text fg={c.ui.secondary}> File</text>
+                  )}
                   <box flexGrow={1} />
-                  {tabHint && hintRoom >= 6 && (
-                    <text fg={c.ui.secondary}>{clip(tabHint, hintRoom, true) + '  '}</text>
+                  {!compactCopy && previewHint && hintRoom >= 6 && (
+                    <text fg={c.ui.secondary}>{clip(previewHint, hintRoom, true) + '  '}</text>
                   )}
                   {splitRange && <text fg={c.ui.secondary}>{splitRange}</text>}
                 </box>
@@ -878,7 +924,7 @@ function PanelContent({
                 overflow="hidden"
                 onMouseScroll={scrollWheel(moveDiff)}
               >
-                <box width={previewWidth} height={previewH}>
+                <box ref={viewport} width={previewWidth} height={previewH}>
                   {visible.map((line, i) =>
                     'parts' in line ? (
                       <MarkdownLine key={offset + i} line={line} onLink={followLink} onHint={setTabHint} />

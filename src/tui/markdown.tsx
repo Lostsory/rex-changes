@@ -275,7 +275,14 @@ export function MarkdownLine({
     : {}
   return (
     <box height={1} paddingX={2} backgroundColor={line.background}>
-      <text height={1} fg={c.ui.text} selectable {...events}>
+      <text
+        height={1}
+        fg={c.ui.text}
+        selectable
+        selectionBg={c.ui.accent}
+        selectionFg={c.ui.background}
+        {...events}
+      >
         {line.parts.map(({ text, href, ...style }, i) => (
           <span key={i} {...style}>
             {clean(text)}

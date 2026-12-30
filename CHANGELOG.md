@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.1)
+
+- Drag to select text in File, Diff, Full Diff and Markdown previews. Press `c` or `Ctrl+C` to copy. Releasing the mouse leaves the clipboard untouched.
+- Copy visible text without line numbers or diff signs. Indentation and blank lines between selected rows are preserved.
+- Press Esc to clear the selection. Ctrl+C still quits when there is no selection.
+
+![Selected code and the copy shortcut in a Rex diff preview](docs/screenshots/selection.png)
+
 ## [0.1.0](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.0)
 
 First public release.

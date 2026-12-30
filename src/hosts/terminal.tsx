@@ -1,4 +1,9 @@
-import { createCliRenderer } from '@opentui/core'
+import {
+  createCliRenderer,
+  createClipboard,
+  createHostClipboard,
+  createRendererClipboardAdapter,
+} from '@opentui/core'
 import { createRoot } from '@opentui/react'
 import { openRepository } from '../git/repository'
 import { palette as c } from '../theme/theme'
@@ -21,14 +26,25 @@ export async function startPanel(directory?: string, initialPath?: string) {
     consoleMode: 'disabled',
     useKittyKeyboard: null,
     backgroundColor: c.ui.background,
-    exitOnCtrlC: true,
+    exitOnCtrlC: false,
   })
+  let clipboard: ReturnType<typeof createClipboard> | undefined
+  renderer.once('destroy', () => void clipboard?.dispose())
   createRoot(renderer).render(
     <Panel
       source={source}
       // Rex identifies a running panel by its process directory. Only move this child.
       onWorktreeChange={(path) => process.chdir(path)}
       openWebLink={openWebLink}
+      copyText={async (text) => {
+        clipboard ??= createClipboard({
+          host: createHostClipboard(),
+          terminal: createRendererClipboardAdapter(renderer),
+        })
+        const { host, terminal } = await clipboard.writeText(text, { destination: 'best-available' })
+        if (host.status === 'written') return 'copied'
+        return terminal.status === 'attempted' ? 'sent' : 'failed'
+      }}
       initialPath={initialPath}
       previewPreference={localPreviewPreference()}
       onClose={() => renderer.destroy()}

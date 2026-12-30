@@ -16,13 +16,13 @@
 
 ## 安装到 Rex
 
-在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.0 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.0/install.sh)。
+在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.1 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.1/install.sh)。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.1/install.sh | bash
 ```
 
-脚本从 v0.1.0 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
+脚本从 v0.1.1 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
 
 自动安装运行时支持 macOS 和 Linux 的 ARM64、x86-64 设备，需要 curl、unzip 和 sha256sum 或 shasum。其他平台请自行提供兼容的 Bun。
 
@@ -196,6 +196,7 @@ Markdown 文件（`.md`、`.markdown`）多一个 Preview 标签，窄窗格下�
 | 点击 View Diff 右侧的图标或按 v | 在目录树和列表之间切换，保留筛选、选中的文件和差异预览 |
 | 点击目录行，或选中目录后按 Enter 或空格 | 折叠或展开目录，不改变暂存区 |
 | 点击文件行、View File 或 View Diff | 打开文件。点击 Hide File、Hide Diff 或最右侧的 × 收起预览，保留已打开的标签 |
+| 在预览正文拖选，按 `c` 或 `Ctrl+C` | 复制可见文字，保留行间空行和缩进，跳过行号和 Diff 标记。松开鼠标不会复制。按 Esc 取消选区。无选区时 Ctrl+C 退出面板 |
 | 点击标签或按 `{`、`}` | 切换文件，文件树跟随定位 |
 | 点击文件名旁的 × 或按 `w` | 关闭单个标签。关闭最后一个可见标签会收起预览 |
 | 点击预览标题栏右侧的双向箭头或按 Enter | 放大查看当前文件或差异 |

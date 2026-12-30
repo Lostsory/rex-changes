@@ -91,6 +91,7 @@ const shortcuts = [
   ['Context lines', '[ ]'],
   ['Switch tabs', '{ }'],
   ['Close tab', 'W'],
+  ['Copy selection', 'C'],
   ['Switch worktree', 'T'],
   ['All / changed', 'F · Tab'],
   ['Tree / list', 'V'],
@@ -104,6 +105,7 @@ export function shortcutLayout(w: number, h: number) {
   const available = h - top
   const items = shortcuts.filter((_, i) => {
     if (i === 4 || i === 5) return available >= shortcuts.length + 2
+    if (i === 8) return available >= shortcuts.length - 1
     if (i === 6 || i === 7) return available >= shortcuts.length
     return true
   })
@@ -155,7 +157,7 @@ export function ShortcutMenu({
         {grouped && rule}
         {items.map(([label, key], i) => (
           <box key={key}>
-            {grouped && (i === 6 || i === 9) ? rule : spacious && i > 0 ? <box height={1} /> : null}
+            {grouped && (i === 6 || i === 10) ? rule : spacious && i > 0 ? <box height={1} /> : null}
             <box height={1} flexDirection="row" justifyContent="space-between">
               <text fg={c.ui.text}>{label}</text>
               <text selectable={false} bg={c.popup.active} fg={c.popup.keyText}>

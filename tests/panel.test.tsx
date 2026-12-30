@@ -1435,3 +1435,80 @@ test('image tabs render local Markdown targets, SVG source, binary diffs and bro
     })
   }
 })
+
+test('preview selection copies only on a keypress and excludes gutters across modes', async () => {
+  const file = { path: 'guide.md', state: 'changed' as const, code: 'M' }
+  const copied: string[] = []
+  let closed = false
+  let opened = false
+  const view = await testRender(
+    <Panel
+      source={{
+        snapshot: () => ({ branch: 'main', rows: [file], allFiles: [file] }),
+        preview: (_, mode) => mode === 'file'
+          ? ['first line', '', '  last line', '', '[中文链接](https://example.org)']
+          : ['@@ -1 +1 @@', '-old value', '+new value'],
+      }}
+      initialPath={file.path}
+      copyText={async (text) => {
+        copied.push(text)
+        return 'copied'
+      }}
+      openWebLink={async () => (opened = true)}
+      onClose={() => { closed = true }}
+    />,
+    { width: 76, height: 38, exitOnCtrlC: false }
+  )
+  async function interact(fn: () => void | Promise<void>) {
+    await act(async () => { await fn() })
+    await act(async () => { await view.flush() })
+  }
+  function at(text: string, delta = 0): [number, number] {
+    const frame = view.captureCharFrame().split('\n')
+    const y = frame.findIndex((s) => s.includes(text))
+    if (y < 0) throw Error('Missing ' + text + ' in ' + frame.join('\n'))
+    const row = frame[y]!
+    return [Bun.stringWidth(row.slice(0, row.indexOf(text))) + delta, y]
+  }
+  const key = (name: string, ctrl = false) => interact(() => view.mockInput.pressKey(name, { ctrl }))
+  try {
+    await interact(() => view.flush())
+    await key(' ')
+    await key('1')
+    await interact(() => view.mockMouse.click(...at('first line', 2)))
+    await key('c')
+    await interact(() => view.mockMouse.drag(...at('last line', 3), ...at('first line')))
+    expect(copied).toEqual([])
+    expect(view.captureCharFrame()).toContain('C · Copy')
+    await key('c')
+    expect(copied).toEqual(['first line\n\n  last'])
+    expect(view.captureCharFrame()).toContain('Copied')
+    await key('2')
+    await key('c')
+    expect(copied).toHaveLength(1)
+    await interact(() => view.mockMouse.drag(...at('old value'), ...at('new value', 8)))
+    await key('c', true)
+    expect(closed).toBe(false)
+    expect(copied[1]).toBe('old value\nnew value')
+    await key('3')
+    await interact(() => view.mockMouse.drag(...at('new value', 4), ...at('new value', 8)))
+    await key('c')
+    expect(copied[2]).toBe('value')
+    await key('4')
+    await interact(() => view.mockMouse.drag(...at('中文链接'), ...at('中文链接', 7)))
+    await key('c')
+    expect(copied[3]).toBe('中文链接')
+    expect(opened).toBe(false)
+    await interact(async () => {
+      view.mockInput.pressEscape()
+      await Bun.sleep(80)
+    })
+    await key('c')
+    expect(copied).toHaveLength(4)
+    expect(view.captureCharFrame()).toContain('中文链接')
+    await key('c', true)
+    expect(closed).toBe(true)
+  } finally {
+    await act(async () => { await view.dispose() })
+  }
+})

@@ -221,7 +221,14 @@ export function PreviewLine({
           │
         </text>
         <box width={2} />
-        <text fg={c.ui.text} selectable>
+        <text
+          flexGrow={1}
+          height={1}
+          fg={c.ui.text}
+          selectable
+          selectionBg={c.ui.accent}
+          selectionFg={c.ui.background}
+        >
           {clip(content, width - digits - 7)}
         </text>
       </box>
@@ -230,14 +237,14 @@ export function PreviewLine({
   if (type === 'section')
     return (
       <box height={1} backgroundColor={c.diff.context} paddingLeft={2}>
-        <text fg={c.ui.accent} attributes={bold}>
+        <text selectable={false} fg={c.ui.accent} attributes={bold}>
           {clip(body, width - 3)}
         </text>
       </box>
     )
   if (type === 'meta' || type === 'hunk')
     return (
-      <text height={1} fg={type === 'meta' ? c.ui.secondary : c.ui.dim}>
+      <text selectable={false} height={1} fg={type === 'meta' ? c.ui.secondary : c.ui.dim}>
         {'  ' + clip(type === 'hunk' ? '⋯  ' + body : body, width - 3)}
       </text>
     )
@@ -259,13 +266,21 @@ export function PreviewLine({
       backgroundColor={added ? c.diff.addedLine : deleted ? c.diff.removedLine : c.ui.background}
     >
       <text
+        selectable={false}
         fg={c.ui.secondary}
         bg={added ? c.diff.addedGutter : deleted ? c.diff.removedGutter : c.diff.context}
       >
         {' ' + gutter + ' '}
       </text>
-      <text fg={accent}>{' ' + sign + ' '}</text>
-      <text fg={added ? c.diff.addedText : deleted ? c.diff.removedText : c.ui.text} selectable>
+      <text selectable={false} fg={accent}>{' ' + sign + ' '}</text>
+      <text
+        flexGrow={1}
+        height={1}
+        fg={added ? c.diff.addedText : deleted ? c.diff.removedText : c.ui.text}
+        selectable
+        selectionBg={c.ui.accent}
+        selectionFg={c.ui.background}
+      >
         {chars.slice(0, start).join('')}
         <span bg={added ? c.diff.addedHighlight : c.diff.removedHighlight} fg={c.ui.bright}>
           {chars.slice(start, end).join('')}
