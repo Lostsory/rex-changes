@@ -4,7 +4,7 @@ export type FileChange = {
   path: string
   old?: string
   code: string
-  state: 'changed' | 'clean'
+  state: 'changed' | 'clean' | 'ignored'
   oid?: string
   xy?: string
   conflict?: boolean
@@ -12,7 +12,13 @@ export type FileChange = {
   plus?: number
   minus?: number
 }
-export type WorkingTree = { branch: string; rows: FileChange[]; allFiles: FileChange[] }
+export type WorkingTree = {
+  branch: string
+  rows: FileChange[]
+  allFiles: FileChange[]
+  // Paths end in /. True once the directory's immediate children have been read.
+  ignoredFolders?: Map<string, boolean>
+}
 export type ReviewState = WorkingTree & { error?: string }
 export type Worktree = { path: string; branch: string; unavailable: boolean }
 export type PreviewMode = 'file' | 'diff' | 'full'
@@ -26,6 +32,7 @@ export interface ReviewSource {
     open(path: string): ReviewSource
   }
   snapshot(): WorkingTree
+  expandIgnored?(path: string): WorkingTree
   // File returns plain lines. Diff and Full return unified patches.
   preview(file: FileChange, mode: PreviewMode, context: number): string[]
   // Return undefined if the supplied version is still current.
@@ -37,7 +44,7 @@ export interface ReviewSource {
 }
 
 export function fileStatus(file: FileChange) {
-  if (file.state === 'clean') return 'unchanged'
+  if (file.state !== 'changed') return 'unchanged'
   switch (file.code) {
     case 'A':
       return 'added'
@@ -81,7 +88,7 @@ export function readPreview(
   context = 3
 ): Line[] {
   try {
-    if (file.state === 'clean') mode = 'file'
+    if (file.state !== 'changed') mode = 'file'
     const raw = source.preview(file, mode, context)
     if (mode === 'file')
       return raw.map((body, i) => ({

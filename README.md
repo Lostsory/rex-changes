@@ -16,7 +16,7 @@ Review a coding agent’s edits without leaving your terminal. Open **Git Change
 
 Rex Changes runs in a Rex split or a standalone terminal. It uses [OpenTUI](https://github.com/anomalyco/opentui) and React.
 
-- **Browse files** in a directory tree or a flat list. Filter to changed files and follow the blue folders to their contents.
+- **Browse files** in a tree or a flat list. Expand Git-ignored folders on demand or filter to changes only.
 - **Review diffs** with adjustable context, see changes throughout the full file, or read the working copy on its own.
 - **Open multiple tabs** for syntax-highlighted code, rendered Markdown and images. Each tab remembers your reading position.
 - **[Find text](#find-in-preview)** with `⌘F` in Rex. Jump between matches in the current preview, including off-screen lines.
@@ -28,13 +28,13 @@ Rex Changes runs in a Rex split or a standalone terminal. It uses [OpenTUI](http
 
 ## Install in Rex
 
-Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.3 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.3/install.sh) first.
+Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.4 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.4/install.sh) first.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.3/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.4/install.sh | bash
 ```
 
-The installer downloads the matching v0.1.3 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
+The installer downloads the matching v0.1.4 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
 
 Automatic runtime setup supports macOS and Linux on ARM64 and x86-64. It uses curl, unzip and sha256sum or shasum. On other systems, provide a compatible Bun yourself.
 
@@ -124,6 +124,8 @@ Click the split icon next to Expand in the preview tab bar to switch between sta
 
 Switching worktrees keeps the filter, layout and split ratio. It closes the old preview tabs and changes only the panel process’s directory. The original terminal stays where it was. Detached worktrees display a short commit ID.
 
+**All files** shows Git-ignored files and folders in dim text. Expand an ignored folder to load its immediate children. The file count and flat list include loaded files only. Ignored files open from disk and stay out of **Changed** and diff totals. Local settings such as `.env` may contain secrets, so check the preview before sharing your screen.
+
 The panel checks for changes in the background every two seconds and skips unchanged views. It pauses on terminal blur and checks again on focus. Diff shows the net change against HEAD, including staged and unstaged edits. Untracked files appear as additions. Green means added, orange modified, red with a strike deleted, and lilac renamed. Git may report a rename as a deletion and an addition. Blue folders contain changes.
 
 ## Find in preview
@@ -154,6 +156,7 @@ From a source checkout or the installed app directory (`${XDG_DATA_HOME:-$HOME/.
 }
 ```
 
+- Set `files.ignored` and `folders.ignored` to customize the color of Git-ignored names.
 - Use `find.current` and `find.currentText` for the active match’s background and text. Set `find.other` for the other matches’ background.
 - Set `syntax.enabled` to `false` to turn off syntax colors. Highlighting skips previews over 12,000 rows or 262,144 UTF-16 code units of input and stops after 1.5 seconds or 60,000 colored spans.
 - Theme settings respect `XDG_CONFIG_HOME`. Text and Markdown mode names are saved under `~/.local/state/rex-changes` or `$XDG_STATE_HOME/rex-changes`.

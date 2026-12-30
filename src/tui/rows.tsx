@@ -92,6 +92,7 @@ export function Totals({ rows, room }: { rows: FileChange[]; room: number }) {
 }
 
 type RowProps = {
+  selected: boolean
   width: number
   height: number
   rowColor: string
@@ -99,6 +100,7 @@ type RowProps = {
 }
 
 export function FolderRow({
+  selected,
   entry,
   width,
   height,
@@ -111,17 +113,22 @@ export function FolderRow({
 }) {
   const pad = 2 + Math.min(entry.depth * 2, Math.floor(width / 4))
   const icon = entry.closed ? 'folder' : 'openFolder'
+  const ignored = entry.ignored && !entry.changed
+  const color = entry.changed ? c.folders.changed
+    : ignored ? (selected ? c.ui.secondary : c.folders.ignored)
+    : c.folders.unchanged
   return (
     <box height={height} flexShrink={0} paddingX={1} onMouseDown={click(onToggle)}>
       <box height={1} flexDirection="row" paddingLeft={pad - 1} backgroundColor={rowColor}>
         <Icon
           background={rowColor}
+          ignored={ignored}
           name={entry.changed && c.folders.showDot ? icon + ':changed' : icon}
         />
         <box width={1} />
         <text
-          fg={entry.changed ? c.folders.changed : c.folders.unchanged}
-          attributes={c.folders.bold ? bold : 0}
+          fg={color}
+          attributes={c.folders.bold && !ignored ? bold : 0}
           selectable={false}
         >
           {clip(clean(entry.label), width - pad - 4, true)}
@@ -146,7 +153,6 @@ export function FileRow({
   minusWidth,
 }: RowProps & {
   file: FileChange
-  selected: boolean
   depth?: number
   onOpen: Action
   nameColumn: number
@@ -181,12 +187,15 @@ export function FileRow({
       : ''
   const deleted = status === 'deleted'
   const color =
-    status === 'other' ? c.ui.text : unchanged && selected ? c.files.selectedUnchanged : c.files[status]
+    status === 'other' ? c.ui.text
+      : f.state === 'ignored' ? (selected ? c.ui.secondary : c.files.ignored)
+      : unchanged && selected ? c.files.selectedUnchanged
+      : c.files[status]
   return (
     <box height={height} paddingX={1} onMouseDown={click(onOpen)}>
       <box flexDirection="row" height={1} paddingRight={1} backgroundColor={rowColor}>
         <box width={1 + indent} />
-        <Icon background={rowColor} name={fileIcon(f.path)} />
+        <Icon background={rowColor} name={fileIcon(f.path)} ignored={f.state === 'ignored'} />
         <box width={1} />
         <text
           fg={color}
@@ -196,7 +205,7 @@ export function FileRow({
           {name}
         </text>
         {!!path && (
-          <text fg={c.ui.dim} selectable={false}>
+          <text fg={f.state === 'ignored' && !selected ? c.files.ignored : c.ui.dim} selectable={false}>
             {path}
           </text>
         )}

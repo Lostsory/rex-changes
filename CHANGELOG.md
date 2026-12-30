@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.4](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.4)
+
+- Browse Git-ignored files in **All files** and preview them from disk. **Changed** and the diff totals continue to exclude them.
+- Expand ignored folders one level at a time. The file count and flat list include only files loaded so far.
+- Distinguish ignored entries by their muted labels and icons. Customize the label colors with `files.ignored` and `folders.ignored`.
+
+![Ignored build output and node_modules alongside tracked and changed files in the demo repository](docs/screenshots/ignored.png)
+
 ## [0.1.3](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.3)
 
 - Search the current preview with `⌘F` in Rex, or use `Ctrl+F` or `/`. Jump between matches with Enter and Shift+Enter. The floating search box leaves the preview modes visible.

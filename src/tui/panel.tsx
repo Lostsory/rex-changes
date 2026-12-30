@@ -127,7 +127,7 @@ function PanelContent({
     if (tree.allFiles.length * stride <= h - listHeader) return closed
     // Fold only visible path segments so single-child chains stay compact.
     const target = initialPath || source.launchPath
-    for (const entry of changeRows(tree.allFiles, true, closed, source)) {
+    for (const entry of changeRows(tree.allFiles, true, closed, source, tree.ignoredFolders)) {
       if (entry.kind === 'folder' && entry.path && !target?.startsWith(entry.path))
         closed.add(entry.path)
     }
@@ -173,21 +173,23 @@ function PanelContent({
     return () => clearTimeout(timeout)
   }, [notice])
 
-  const { rows, allFiles, branch, error } = tree
+  const { rows, allFiles, branch, error, ignoredFolders } = tree
   const showAll = filter === 'All files'
   const files = showAll ? allFiles : rows
   const launchPath = source.launchPath
   const entries = useMemo(
     () =>
-      changeRows(files, treeView, folded, {
-        projectName: source.projectName,
-        launchPath: showAll ? launchPath : undefined,
-      }),
-    [files, treeView, folded, source.projectName, showAll, launchPath]
+      changeRows(
+        files, treeView, folded,
+        { projectName: source.projectName, launchPath: showAll ? launchPath : undefined },
+        showAll ? ignoredFolders : undefined
+      ),
+    [files, treeView, folded, source.projectName, showAll, launchPath, ignoredFolders]
   )
   const file =
     files.find((f) => f.path === path) ??
     (launchPath ? files.find((f) => f.path.startsWith(launchPath)) : undefined) ??
+    files.find((f) => f.state !== 'ignored') ??
     files[0]
   const tabs = useFileTabs(allFiles, files, file?.path)
   const { scroll, pan, context } = tabs.view
@@ -205,11 +207,13 @@ function PanelContent({
         )
   const cursor = entries[index]
   const count = entries.length
+  const empty = !files.length && !(showAll && treeView && ignoredFolders?.size)
   useEffect(() => {
     if (folderIndex < 0) focusFolder(undefined)
   }, [folderIndex])
   useEffect(() => {
-    if (!file) setMode('list')
+    // Never replace a vanished preview with the contents of e.g. .env.
+    if (!file || (file.state === 'ignored' && file.path !== path)) setMode('list')
     if (file?.path !== path) {
       select(file?.path)
     }
@@ -483,7 +487,7 @@ function PanelContent({
       setFilter('All files')
       const next = new Set([...folded].filter((folder) => !target.path.startsWith(folder)))
       setFolded(next)
-      const entry = changeRows(allFiles, true, next, source).find(
+      const entry = changeRows(allFiles, true, next, source, ignoredFolders).find(
         (e) => e.kind === 'folder' && e.path.startsWith(target.path)
       )
       focusFolder(entry?.path)
@@ -491,7 +495,7 @@ function PanelContent({
       return
     }
     const { file: destination, fragment } = target
-    if (!showAll && destination.state === 'clean') setFilter('All files')
+    if (!showAll && destination.state !== 'changed') setFilter('All files')
     if (treeView)
       setFolded(new Set([...folded].filter((folder) => !destination.path.startsWith(folder))))
     focusFolder(undefined)
@@ -533,7 +537,17 @@ function PanelContent({
     cancel()
     setFreeScroll(false)
     const next = new Set(folded)
-    if (!next.delete(folder)) next.add(folder)
+    if (showAll && ignoredFolders?.get(folder) === false && source.expandIgnored) {
+      try {
+        const updated = source.expandIgnored(folder)
+        if (!updated.ignoredFolders?.get(folder)) say('Folder unavailable')
+        setTree(updated)
+        next.delete(folder)
+      } catch {
+        say('Folder unavailable')
+        return
+      }
+    } else if (!next.delete(folder)) next.add(folder)
     setFolded(next)
     focusFolder(folder)
   }
@@ -846,6 +860,7 @@ function PanelContent({
                 (filterOpen && y < filterTop + filterHeight) ||
                 (helpOpen && y < help.top + help.height && iconRight > w - help.width - 1)
               const row = {
+                selected: entry === cursor,
                 width: listW,
                 height: stride,
                 rowColor: colors[i]!,
@@ -868,7 +883,6 @@ function PanelContent({
                       <FileRow
                         {...row}
                         file={entry.file}
-                        selected={entry === cursor}
                         depth={treeView ? entry.depth : undefined}
                         {...columns}
                         onOpen={() => pick(entry.file, 'peek')}
@@ -878,7 +892,7 @@ function PanelContent({
                 </box>
               )
             })}
-            {!files.length && (error || !treeView || !folded.has('')) && (
+            {empty && (error || !treeView || !folded.has('')) && (
               <box flexGrow={1} justifyContent="center" alignItems="center">
                 <text fg={error ? c.ui.error : c.ui.secondary}>
                   {clip(error || (showAll ? 'No files' : '✓  Working tree clean'), listW - 2)}

@@ -114,7 +114,9 @@ const actions = {
 }
 export type HeaderIcon = keyof typeof actions
 
-async function renderIcon(name: string, background: string) {
+async function renderIcon(variant: string, background: string) {
+  const ignored = variant.endsWith(':ignored')
+  const name = ignored ? variant.slice(0, -':ignored'.length) : variant
   const folder =
     name === 'folder' ||
     name === 'openFolder' ||
@@ -144,12 +146,17 @@ async function renderIcon(name: string, background: string) {
   const { default: sharp } = await import('sharp')
   const size = folder || headerIcon ? 64 : 56
   const pad = (64 - size) / 2
-  return sharp(svg, { density: 288 })
+  const image = sharp(svg, { density: 288 })
     .resize(size, size, { fit: 'contain', background })
     .extend({ top: pad, left: pad, right: pad, bottom: pad, background })
     .flatten({ background })
-    .png()
-    .toBuffer()
+  // Blend toward the actual row background, preserving the file type's hue.
+  if (ignored) {
+    image.composite([{
+      input: { create: { width: 64, height: 64, channels: 4, background: background + '80' } },
+    }])
+  }
+  return image.png().toBuffer()
 }
 
 // Rex bundles the Seti glyphs in Symbols Nerd Font.
@@ -202,6 +209,8 @@ export function useGraphicIcons() {
     for (const bg of [c.ui.background, c.ui.hover, c.ui.selection]) {
       void iconPng('folder', bg)
       void iconPng('openFolder', bg)
+      void iconPng('folder:ignored', bg)
+      void iconPng('openFolder:ignored', bg)
       void iconPng('folder:changed', bg)
       void iconPng('openFolder:changed', bg)
     }
@@ -209,7 +218,12 @@ export function useGraphicIcons() {
   return enabled
 }
 
-export function Icon({ name, background }: { name: string; background: string }) {
+export function Icon({ name: glyphName, background, ignored = false }: {
+  name: string
+  background: string
+  ignored?: boolean
+}) {
+  const name = ignored ? glyphName + ':ignored' : glyphName
   const enabled = useContext(GraphicIcons)
   const key = name + background
   const [last, setLast] = useState<{ name: string; data: Buffer }>()
@@ -229,7 +243,8 @@ export function Icon({ name, background }: { name: string; background: string })
     }
   }, [name, background, enabled, key, loaded])
   const changed = name.endsWith(':changed')
-  const [glyph, color] = glyphs[changed ? name.split(':')[0]! : name] ?? glyphs.default!
+  const [glyph, color] = glyphs[changed ? glyphName.split(':')[0]! : glyphName] ?? glyphs.default!
+  const muted = glyphName === 'folder' || glyphName === 'openFolder' ? c.folders.ignored : c.files.ignored
   const image = ready.get(key) ?? (last?.name === name ? last.data : undefined)
   if (enabled && !loaded && !image) return <box width={2} height={1} />
   return enabled && image && failed !== key ? (
@@ -246,7 +261,7 @@ export function Icon({ name, background }: { name: string; background: string })
       width={2}
       height={1}
       selectable={false}
-      fg={name === 'help' && background === c.ui.selection ? c.ui.accent : color}
+      fg={ignored ? muted : name === 'help' && background === c.ui.selection ? c.ui.accent : color}
     >
       {glyph}
       {changed && <span fg={c.folders.dot}>•</span>}

@@ -19,7 +19,7 @@ async function openWebLink(url: string) {
 
 export async function startPanel(directory?: string, initialPath?: string) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('Open Changes inside a terminal.')
-  const source = openRepository(directory)
+  const source = openRepository(directory, initialPath)
   const renderer = await createCliRenderer({
     useMouse: true,
     enableMouseMovement: true,

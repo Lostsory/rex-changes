@@ -1,6 +1,7 @@
 {
   "files": {
-    "unchanged": "#a7a7a7",
+    "ignored": "#646464",
+    "unchanged": "#dadada",
     "selectedUnchanged": "#f1f1f1",
     "added": "#41b76a",
     "modified": "#eea45f",
@@ -9,7 +10,8 @@
     "strikethroughDeleted": true
   },
   "folders": {
-    "unchanged": "#b0b0b0",
+    "ignored": "#646464",
+    "unchanged": "#dedede",
     "changed": "#8abbe6",
     "bold": true,
     "showDot": true,

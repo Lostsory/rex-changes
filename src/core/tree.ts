@@ -1,4 +1,4 @@
-import type { FileChange, ReviewSource } from './review'
+import type { FileChange, ReviewSource, WorkingTree } from './review'
 
 type Directory = {
   path: string
@@ -8,13 +8,14 @@ type Directory = {
 
 export type Entry =
   | { kind: 'file'; path: string; depth: number; file: FileChange }
-  | { kind: 'folder'; path: string; depth: number; label: string; closed: boolean; changed: boolean }
+  | { kind: 'folder'; path: string; depth: number; label: string; closed: boolean; changed: boolean; ignored?: boolean }
 
 export function changeRows(
   files: FileChange[],
   tree: boolean,
   folded: Set<string>,
-  { projectName, launchPath }: Pick<ReviewSource, 'projectName' | 'launchPath'> = {}
+  { projectName, launchPath }: Pick<ReviewSource, 'projectName' | 'launchPath'> = {},
+  ignoredFolders?: WorkingTree['ignoredFolders']
 ): Entry[] {
   const leaf = (file: FileChange, depth: number): Entry => ({
     kind: 'file',
@@ -67,24 +68,32 @@ export function changeRows(
     }
     parentDirectory(file.path).files.push(file)
   }
-  // The current directory can be empty or contain only ignored files.
+  // Keep collapsed ignored directories in the tree without inventing file rows.
+  if (ignoredFolders) for (const path of ignoredFolders.keys()) parentDirectory(path)
+  // The current directory can be empty.
   if (launchPath) parentDirectory(launchPath)
 
   function visit(parent: Directory, depth: number) {
-    for (let dir of parent.children.values()) {
+    const children = [...parent.children.values()]
+    if (ignoredFolders?.size) children.sort((a, b) => a.path.localeCompare(b.path))
+    for (let dir of children) {
       const changed = changedFolders.has(dir.path)
       // Compact single-child paths without merging across a collapsed folder.
       while (
         !dir.files.length &&
         dir.children.size === 1 &&
+        !ignoredFolders?.has(dir.path) &&
         !folded.has(dir.path) &&
         !launchPath?.startsWith(dir.path)
       ) {
-        dir = dir.children.values().next().value!
+        const child = dir.children.values().next().value!
+        if (ignoredFolders?.has(child.path)) break
+        dir = child
       }
-      const closed = folded.has(dir.path)
+      const loaded = ignoredFolders?.get(dir.path)
+      const closed = loaded === false || folded.has(dir.path)
       const label = dir.path.slice(parent.path.length, -1)
-      entries.push({ kind: 'folder', path: dir.path, depth, label, closed, changed })
+      entries.push({ kind: 'folder', path: dir.path, depth, label, closed, changed, ignored: loaded !== undefined })
       if (!closed) visit(dir, depth + 1)
     }
     for (const file of parent.files) entries.push(leaf(file, depth))

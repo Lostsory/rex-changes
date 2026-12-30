@@ -16,7 +16,7 @@
 
 Rex Changes 基于 [OpenTUI](https://github.com/anomalyco/opentui) 和 React 开发，可以在 Rex 分屏或普通终端中运行。
 
-- **浏览文件**　切换目录树和平铺列表，按需只看变更文件。蓝色目录表示其中有改动。
+- **浏览文件**　切换目录树和平铺列表，按需展开 Git 忽略的目录，或只看变更文件。
 - **查看差异**　在局部 Diff、完整 Diff 和文件原文之间切换，自由调整差异片段的上下文行数。
 - **多标签预览**　查看带语法高亮的代码、渲染后的 Markdown 和图片。每个标签单独记住阅读位置。
 - **搜索预览**　在 Rex 中按 `⌘F` 搜索当前预览的全部内容，按 Enter 跳到下一处匹配。
@@ -28,13 +28,13 @@ Rex Changes 基于 [OpenTUI](https://github.com/anomalyco/opentui) 和 React 开
 
 ## 安装到 Rex
 
-在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.3 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.3/install.sh)。
+在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.4 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.4/install.sh)。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.3/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.4/install.sh | bash
 ```
 
-脚本从 v0.1.3 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
+脚本从 v0.1.4 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
 
 自动安装运行时支持 macOS 和 Linux 的 ARM64、x86-64 设备，需要 curl、unzip 和 sha256sum 或 shasum。其他平台请自行提供兼容的 Bun。
 
@@ -143,8 +143,8 @@ bun install --frozen-lockfile
 
 | 配置组 | 控制范围 |
 | --- | --- |
-| `files` | 文件名的五种状态颜色、选中未修改文件时的颜色、删除线开关 |
-| `folders` | 目录名、字重、图标轮廓、展开填色和变更圆点 |
+| `files` | 文件名状态颜色、忽略文件的颜色 `ignored`、选中未修改文件时的颜色和删除线开关 |
+| `folders` | 目录名、忽略目录的颜色 `ignored`、字重、图标轮廓、展开填色和变更圆点 |
 | `ui` | 面板、标题栏、文字、选中背景、悬停背景和操作提示 |
 | `popup` | 筛选菜单和快捷键浮层 |
 | `find` | 当前匹配的底色 `current`、文字颜色 `currentText` 和其他匹配的底色 `other` |
@@ -211,7 +211,9 @@ Markdown 文件（`.md`、`.markdown`）多一个 Preview 标签，窄窗格下�
 
 演示仓库的 `src/components` 同时展示五种文件状态。绿色的 `Avatar.tsx` 是新增文件，橙黄色的 `Badge.tsx` 有修改，浅灰色的 `Icon.tsx` 未修改，选中时会提亮。红色带删除线的 `LegacyAlert.tsx` 已删除，淡紫色的 `Tag.tsx ← Label.tsx` 表示文件由 `Label.tsx` 重命名为 `Tag.tsx`。
 
-每次打开默认选择 All files，按目录树显示 Git 已跟踪的文件和未被忽略的新文件。已删除的变更保留在树中。启动路径以外的空目录不显示，只有一个子目录且没有直接文件的目录会合并显示。选中未修改文件时只读预览暂存区版本，符号链接只显示目标路径。演示仓库默认选中 theme.ts。
+默认的 **All files** 目录树包含已跟踪、新增和已删除的文件。只有一个子目录且没有直接文件时，连续的普通目录会合并显示。未修改的跟踪文件预览暂存区版本，符号链接只显示目标路径。演示仓库默认选中 theme.ts。
+
+Git 忽略的文件和目录用淡色显示。展开忽略目录时只加载下一层，文件计数和平铺列表只包含已加载的文件。忽略文件直接从磁盘预览，不进入 **Changed** 列表，也不计入增删行数。分享屏幕前请留意 `.env` 等本地配置中的敏感信息。
 
 文件数量超过一屏时，初次打开只展开项目根目录和通往启动目录或指定文件的路径。点击目录后焦点留在该目录，再次展开时保留子目录的开合状态。窗格至少需要 28 列、7 行，低于 16 行时会直接展开预览。窗格高度达到 40 行时，文件列表每项占两行。展开和收起目录时，行距和预览区分界线保持不变。
 

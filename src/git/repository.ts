@@ -5,14 +5,19 @@ import { commonDirectory, listWorktrees, root, pollSnapshot, preview } from './g
 import { clean } from '../core/diff'
 import { readImage } from './image'
 
-export function openRepository(directory?: string): ReviewSource {
+export function openRepository(directory?: string, initialPath?: string): ReviewSource {
   const dir = root(directory)
   const common = commonDirectory(dir)
   const prefix = relative(dir, realpathSync(directory ?? process.cwd()))
-  return repositorySource(dir, common, prefix)
+  return repositorySource(dir, common, prefix, initialPath)
 }
 
-function repositorySource(dir: string, common: string, prefix = ''): ReviewSource {
+function repositorySource(dir: string, common: string, prefix = '', initialPath?: string): ReviewSource {
+  const expanded = new Set<string>()
+  for (const target of [prefix + '/', initialPath ?? '']) {
+    for (let i = target.indexOf('/'); i > 0; i = target.indexOf('/', i + 1))
+      expanded.add(target.slice(0, i + 1))
+  }
   let version: string | undefined
   return {
     projectName: basename(dir) || dir,
@@ -30,9 +35,13 @@ function repositorySource(dir: string, common: string, prefix = ''): ReviewSourc
     },
     snapshot() {
       version = undefined
-      const next = pollSnapshot(dir)
+      const next = pollSnapshot(dir, undefined, expanded)
       version = next.version
       return next.tree
+    },
+    expandIgnored(path) {
+      expanded.add(path)
+      return this.snapshot()
     },
     preview: (file, mode, context) => preview(dir, file, mode, context),
     image: (file, previous) => readImage(dir, file, previous),
@@ -69,7 +78,7 @@ function repositorySource(dir: string, common: string, prefix = ''): ReviewSourc
           }
           if (!stopped) timer = setTimeout(scan, 2000)
         }
-        worker.postMessage({ dir, previous })
+        worker.postMessage({ dir, previous, expanded })
       }
       scan()
       return () => {

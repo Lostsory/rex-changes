@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
 
 const diffFlags = ['--no-ext-diff', '--no-textconv', '--no-color', '--find-renames']
@@ -44,11 +44,16 @@ export function listWorktrees(common) {
 function status(raw) {
   const records = raw.split('\0')
   const files = new Map()
+  const ignored = new Set()
   let branch, oid
   for (let i = 0; i < records.length; i++) {
     const rec = records[i]
     if (rec.startsWith('# branch.head ')) branch = rec.slice(14)
     if (rec.startsWith('# branch.oid ')) oid = rec.slice(13)
+    if (rec.startsWith('! ')) {
+      ignored.add(rec.slice(2))
+      continue
+    }
     const fields = { '1': 8, '2': 9, '?': 1, u: 10 }[rec[0]]
     if (!fields) continue
     const parts = rec.split(' ')
@@ -62,7 +67,7 @@ function status(raw) {
       conflict, oid })
   }
   if (branch === '(detached)') branch = oid.slice(0, 8)
-  return { branch, oid, files }
+  return { branch, oid, files, ignored }
 }
 
 function numstat(dir) {
@@ -97,18 +102,44 @@ export function snapshot(dir) {
 
 // Porcelain alone cannot distinguish two edits to the same dirty file.
 // Hash the raw records before sorting, diffing or reading untracked contents.
-export function pollSnapshot(dir, previous) {
+export function pollSnapshot(dir, previous, expanded = new Set()) {
   const raw = git(dir, ['status','--porcelain=v2','--branch','--no-ahead-behind',
-    '--untracked-files=all','--renames','-z'])
-  const { branch, oid, files } = status(raw)
+    '--untracked-files=all','--ignored=matching','--renames','-z'])
+  const { branch, oid, files, ignored } = status(raw)
   const index = git(dir, ['ls-files', '--cached', '-z'])
   const hash = createHash('sha256').update(raw).update('\0').update(index)
-  for (const path of files.keys()) {
+  // Git reports a matching ignored directory once, with a trailing slash.
+  // Iterate only the directories the user has opened, never a recursive walk.
+  const ignoredFolders = new Map()
+  for (const path of ignored) {
+    if (!path.endsWith('/')) continue
+    ignoredFolders.set(path, false)
+    if (!expanded.has(path)) continue
+    const name = dir + '/' + path.slice(0, -1)
+    try {
+      // Do not follow a directory replaced with a symlink since the last scan.
+      if (relative(realpathSync(dir), realpathSync(name)) !== path.slice(0, -1)) continue
+      const children = readdirSync(name, { withFileTypes: true })
+      ignoredFolders.set(path, true)
+      hash.update('dir:' + path + '\0')
+      for (const child of children) {
+        if (child.name.toLowerCase() === '.git') continue
+        const item = path + child.name + (child.isDirectory() ? '/' : '')
+        ignored.add(item)
+        hash.update(item + '\0')
+      }
+    } catch {
+      // An inaccessible or disappearing ignored directory must not hide Git changes.
+    }
+  }
+  function track(path) {
     try {
       const st = lstatSync(dir + '/' + path, { bigint: true })
       hash.update(`|${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`)
     } catch (e) { hash.update('|' + e.code) }
   }
+  for (const path of files.keys()) track(path)
+  for (const path of ignored) if (!path.endsWith('/')) track(path)
   const version = hash.digest('hex')
   if (version === previous) return { version }
   const rows = [...files.values()]
@@ -130,8 +161,11 @@ export function pollSnapshot(dir, previous) {
     if (!path || all.has(path)) continue
     all.set(path, { path, code: '', state: 'clean' })
   }
+  for (const path of ignored) {
+    if (!path.endsWith('/') && !all.has(path)) all.set(path, { path, code: '', state: 'ignored' })
+  }
   const allFiles = [...all.values()].sort((a,b) => a.path.localeCompare(b.path))
-  return { version, tree: { branch, rows, allFiles } }
+  return { version, tree: { branch, rows, allFiles, ignoredFolders } }
 }
 
 function textLines(text) {
@@ -158,6 +192,7 @@ function workingFile(dir, path) {
 }
 
 export function preview(dir, f, mode = 'diff', context = 3) {
+  if (f.state === 'ignored') return workingFile(dir, f.path)
   if (f.state === 'clean') {
     // Read just the selected blob. A tracked symlink shows its target path,
     // never the contents of the destination.

@@ -86,7 +86,7 @@ test('Seti file names take precedence over extensions and icon backgrounds follo
   expect(await iconPng('../outside')).toBeUndefined()
   expect(await iconPng('folder')).not.toEqual(await iconPng('openFolder'))
   for (const background of [palette.ui.background, palette.ui.hover, palette.ui.selection]) {
-    for (const name of ['folder', 'openFolder', 'refresh', 'help', 'columns', 'rows', 'typescript', 'react']) {
+    for (const name of ['folder', 'openFolder', 'folder:ignored', 'openFolder:ignored', 'refresh', 'help', 'columns', 'rows', 'typescript', 'react']) {
       const png = await iconPng(name, background)
       if (!png && ['typescript', 'react'].includes(name)) continue // Zed is optional.
       expect(png).toBeDefined()
@@ -677,6 +677,61 @@ test('file tabs append once, restore independent positions and close without hid
     await act(async () => {
       await view.dispose()
     })
+  }
+})
+
+test('All files can expand ignored folders and preview files without marking any changes', async () => {
+  const local = { path: 'build/local.txt', code: '', state: 'ignored' as const }
+  const snapshot = (loaded = false) => ({
+    branch: 'main', rows: [], allFiles: loaded ? [local] : [],
+    ignoredFolders: new Map([['build/', loaded]]),
+  })
+  const source = {
+    projectName: 'sample',
+    snapshot,
+    expandIgnored: (path: string) => snapshot(path === 'build/'),
+    preview: () => ['local preview'],
+  }
+  const view = await testRender(<Panel source={source} onClose={() => {}} />, { width: 68, height: 36 })
+  const frame = () => view.captureCharFrame()
+  async function interact(fn: () => unknown) {
+    await act(async () => { await fn() })
+    await act(async () => { await view.flush() })
+  }
+  const click = (name: string) => interact(() =>
+    view.mockMouse.click(8, frame().split('\n').findIndex((line) => line.includes(name))))
+  function expectColor(name: string, color: string) {
+    const y = frame().split('\n').findIndex((line) => line.includes(name))
+    const label = view.captureSpans().lines[y]!.spans.find((span) => span.text.includes(name))
+    expect(label?.fg.toInts()).toEqual(RGBA.fromHex(color).toInts())
+    expect(label!.attributes & TextAttributes.BOLD).toBe(0)
+  }
+  try {
+    await interact(() => view.flush())
+    expect(frame()).toContain('build')
+    expectColor('build', palette.folders.ignored)
+    expect(frame()).not.toContain('No files')
+    expect(frame()).not.toContain('local.txt')
+    await click('build')
+    expect(frame()).toContain('local.txt')
+    expect(frame()).not.toContain('undefined')
+    expectColor('build', palette.ui.secondary)
+    expectColor('local.txt', palette.files.ignored)
+    await click('local.txt')
+    expectColor('local.txt', palette.ui.secondary)
+    expectColor('build', palette.folders.ignored)
+    expect(frame()).toContain('local preview')
+    expect(frame()).not.toContain('Full Diff')
+    await interact(() => view.mockInput.pressKey('f'))
+    expect(frame()).toContain('Working tree clean')
+    expect(frame()).not.toContain('local.txt')
+    expect(frame()).not.toContain('build')
+    await interact(() => view.mockInput.pressKey('f'))
+    expect(frame()).toContain('local.txt')
+    await click('build')
+    expect(frame()).not.toContain('local.txt')
+  } finally {
+    await act(async () => { await view.dispose() })
   }
 })
 
