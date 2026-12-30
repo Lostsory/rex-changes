@@ -10,7 +10,7 @@ Rex Changes is an independent [OpenTUI](https://github.com/anomalyco/opentui) an
 
 ## Install in Rex
 
-Run this in a local Rex terminal with Git and [Bun](https://bun.com/) installed. While the repository is private, sign in to [GitHub CLI](https://cli.github.com/) with an account that can read it. Review [install.sh](install.sh) before running it.
+Run this in a local Rex terminal with Git installed. **You don’t need to install Bun first.** While the repository is private, sign in to [GitHub CLI](https://cli.github.com/) with an account that can read it. Review [install.sh](install.sh) before running it.
 
 ```bash
 gh api -H Accept:application/vnd.github.raw repos/Lostsory/rex-changes/contents/install.sh | bash
@@ -22,10 +22,14 @@ Once the repository is public, you can use curl without GitHub CLI.
 curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/main/install.sh | bash
 ```
 
-The script downloads the main branch to a temporary directory and runs the installer without a local clone or global npm package. Tested with Bun 1.3.5, Git 2.54 and Rex Server 1.0.1 on macOS.
+The script downloads the main branch into a temporary directory. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
+
+Automatic runtime setup supports macOS and Linux on ARM64 and x86-64. It uses curl, unzip and sha256sum or shasum. On other systems, provide a compatible Bun yourself.
 
 <details>
 <summary>Install from a source checkout instead</summary>
+
+These developer commands require Bun 1.3.14 or newer.
 
 ```sh
 git clone https://github.com/Lostsory/rex-changes.git
@@ -46,7 +50,7 @@ In Rex, focus a terminal in any Git working tree and press **⌥⌘G**, search f
 For a shell install, replace `| bash` with `| bash -s -- update` to update or `| bash -s -- --no-shortcut` to install without a key binding. Reopen the pane to load an update. Use the installed copy to uninstall offline.
 
 ```sh
-bun "${XDG_DATA_HOME:-$HOME/.local/share}/rex-changes/app/scripts/cli.ts" uninstall
+bash "${XDG_DATA_HOME:-$HOME/.local/share}/rex-changes/app/install.sh" uninstall
 ```
 
 For a source checkout, update with the following commands.
@@ -62,11 +66,11 @@ To remove the installed copy from that checkout, run
 bun scripts/cli.ts uninstall
 ```
 
-Uninstall removes the managed block and installed app. Config backups, themes, reading preferences and the source checkout stay in place. The installer respects an absolute `XDG_DATA_HOME`. Keep the same data and Rex configuration paths for updates and removal.
+Uninstall removes the managed block, installed app and its private Bun copy, if present. Config backups, themes, reading preferences and the source checkout stay in place. The installer respects an absolute `XDG_DATA_HOME`. Keep the same data and Rex configuration paths for updates and removal.
 
 ### Try it without changing Rex settings
 
-From a source checkout, run
+From a source checkout with Bun installed, run
 
 ```sh
 bun install --frozen-lockfile

@@ -5,10 +5,12 @@
   "license": "MIT",
   "repository": "github:Lostsory/rex-changes",
   "bin": { "rex-changes": "scripts/cli.ts" },
-  "files": ["install.sh", "scripts/cli.ts", "scripts/demo.sh", "changes", "changes.lua", "panel.mjs", "src", "bun.lock", "README.zh-CN.md"],
+  "files": ["install.sh", "scripts/cli.ts", "scripts/demo.sh", "changes", "changes.lua", "panel.mjs", "src", "runtime.lock", "README.zh-CN.md"],
   "private": true,
   "type": "module",
   "scripts": {
+    "prepack": "cp bun.lock runtime.lock",
+    "postpack": "rm -f runtime.lock",
     "start": "bun panel.mjs",
     "check": "tsc --noEmit",
     "test": "bun test"

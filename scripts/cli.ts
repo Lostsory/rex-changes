@@ -10,6 +10,8 @@ const root = resolve(import.meta.dir, '..')
 const data = process.env.XDG_DATA_HOME
 const base = join(data && isAbsolute(data) ? data : join(homedir(), '.local/share'), 'rex-changes')
 const app = join(base, 'app')
+const runtime = join(app, 'bin', 'bun')
+const bundled = process.env.REX_CHANGES_BUNDLE_BUN === '1' || process.execPath === runtime
 const marker = '.rex-changes-install.json'
 const start = '-- >>> rex-changes >>>'
 const end = '-- <<< rex-changes <<<'
@@ -39,7 +41,7 @@ function luaString(path: string) {
 function configBlock(shortcut: boolean) {
   return ['\n' + start,
     'dofile(' + luaString(join(app, 'changes.lua')) + '){directory = ' + luaString(app) +
-      ', bun = ' + luaString(process.execPath) + '}',
+      ', bun = ' + luaString(bundled ? runtime : process.execPath) + '}',
     ...(shortcut ? [binding] : []), end, '',
   ].join('\n')
 }
@@ -104,8 +106,13 @@ function install(command: string, noShortcut: boolean) {
   try {
     if (!remove) {
       mkdirSync(stage)
-      for (const name of ['package.json', 'bun.lock', 'LICENSE', 'panel.mjs', 'changes.lua', 'changes', 'src', 'scripts/cli.ts', 'scripts/demo.sh'])
+      // Bun 1.5 excludes bun.lock from package archives, even when explicitly listed.
+      const lock = existsSync(join(root, 'bun.lock')) ? 'bun.lock' : 'runtime.lock'
+      cpSync(join(root, lock), join(stage, 'bun.lock'))
+      for (const name of ['package.json', 'LICENSE', 'panel.mjs', 'changes.lua', 'changes', 'install.sh', 'src', 'scripts/cli.ts', 'scripts/demo.sh'])
         cpSync(join(root, name), join(stage, name), { recursive: true })
+      // Stage the verified runtime with the app so updates roll back both together.
+      if (bundled) cpSync(process.execPath, join(stage, 'bin', 'bun'))
       run([process.execPath, 'install', '--production', '--frozen-lockfile', '--ignore-scripts'], stage)
       writeFileSync(join(stage, marker), JSON.stringify(receipt), { mode: 0o600 })
     }

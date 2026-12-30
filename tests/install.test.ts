@@ -86,6 +86,7 @@ test('piped Bash installer uses GitHub or HTTPS, cleans up and removes itself of
   const temp = join(dir, 'temporary files')
   const archive = join(dir, 'source.tar.gz')
   const script = readFileSync(join(root, 'install.sh'))
+  let version = '1.3.13'
   function pipe(via: string, ...args: string[]) {
     return Bun.spawnSync(['bash', '-s', '--', ...args], {
       cwd: dir,
@@ -94,6 +95,10 @@ test('piped Bash installer uses GitHub or HTTPS, cleans up and removes itself of
         ...process.env,
         PATH: dir + ':' + process.env.PATH,
         REAL_REX: Bun.which('rex') ?? '',
+        REAL_BUN: process.execPath,
+        TEST_BUN_VERSION: version,
+        HOME: dir,
+        BUN_INSTALL: join(dir, '.bun'),
         XDG_DATA_HOME: dir,
         REX_CONFIG: config,
         TEST_DIR: dir,
@@ -106,6 +111,10 @@ test('piped Bash installer uses GitHub or HTTPS, cleans up and removes itself of
   }
   try {
     mkdirSync(temp)
+    writeFileSync(join(dir, 'bun'), `#!/bin/sh
+      if [ "$1" = --version ]; then echo "$TEST_BUN_VERSION"; exit 0; fi
+      exec "$REAL_BUN" "$@"
+    `, { mode: 0o755 })
     writeFileSync(join(dir, 'rex'), rex, { mode: 0o755 })
     writeFileSync(join(dir, 'gh'), '#!/bin/sh\n[ "$VIA" = gh ] && cat "$ARCHIVE"\n', { mode: 0o755 })
     writeFileSync(join(dir, 'curl'), `#!/bin/sh
@@ -116,11 +125,18 @@ test('piped Bash installer uses GitHub or HTTPS, cleans up and removes itself of
       done
       exit 1
     `, { mode: 0o755 })
-    const files = ['src', 'scripts', 'changes', 'changes.lua', 'panel.mjs', 'LICENSE', 'package.json', 'bun.lock']
+    const files = ['src', 'scripts', 'changes', 'changes.lua', 'install.sh', 'panel.mjs', 'LICENSE', 'package.json', 'bun.lock']
     expect(Bun.spawnSync(['tar', '-czf', archive, ...files.map((f) => './' + f)], { cwd: root }).success).toBe(true)
     expect(pipe('offline').success).toBe(false)
+    // The fake download is a source tarball, never a valid Bun archive.
+    const invalid = pipe('curl')
+    expect(invalid.success).toBe(false)
+    expect(invalid.stderr.toString()).toContain('Bun checksum mismatch')
     expect(existsSync(config)).toBe(false)
+    expect(existsSync(panel)).toBe(false)
+    version = '1.3.14'
     expect(pipe('curl', '--no-shortcut').success).toBe(true)
+    expect(existsSync(join(dir, 'rex-changes', 'app', 'bin', 'bun'))).toBe(false)
     expect(readFileSync(config, 'utf8')).not.toContain('alt+cmd+g')
     writeFileSync(panel, 'previous')
     expect(pipe('gh', 'update').success).toBe(true)
