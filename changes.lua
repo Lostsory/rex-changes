@@ -1,4 +1,4 @@
--- Install as rex_changes.lua beside Rex's init.lua. See README.md.
+-- Loaded by the Rex Changes installer or a manual Rex configuration.
 local terminal = "com.superlogical.terminal"
 
 local function checked(value, err)

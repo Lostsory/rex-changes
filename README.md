@@ -1,178 +1,97 @@
 # Rex Changes
 
-用 OpenTUI 0.9.19 和 React 19 实现的 Git 变更面板，运行在 Rex 右侧的终端分屏里，无需改动 Rex 全局配置。已在 macOS 的 Bun 1.3.5、Git 2.54.0、Rex 服务端 1.0.1 上验证。
+[简体中文](README.zh-CN.md) · [MIT](LICENSE)
 
-首次安装或更换电脑后，在工具目录内安装锁定版本的依赖。本机已安装。
+Review a coding agent’s edits without leaving your terminal. Open **Git Changes** in [Rex](https://www.superlogical.com/rex/docs), pick a file, and switch between the working copy, changed hunks and a full-file diff. Switch worktrees to review another task while the agent keeps working.
+
+![Rex Changes demo showing the file tree, a diff, a Markdown link opening an image tab, and switching to another worktree](docs/screenshots/review.gif)
+
+Rex Changes is an independent [OpenTUI](https://github.com/anomalyco/opentui) and React tool. It runs in a Rex terminal split or a standalone terminal. It reads local Git data without staging, committing or checking out branches.
+
+## Install in Rex
+
+Use a local macOS terminal with Git, [Bun](https://bun.com/) and the Rex CLI on your PATH. The installer needs a running local Rex server. Tested with Bun 1.3.5, Git 2.54 and Rex Server 1.0.1. This repository currently requires GitHub access. The npm package has **not** been published.
 
 ```sh
-cd /path/to/rex-changes
+git clone https://github.com/Lostsory/rex-changes.git
+cd rex-changes
+bun scripts/cli.ts install
+```
+
+In Rex, focus a terminal in any Git working tree and press **⌥⌘G**, search for **Git Changes** with **⇧⌘P**, or run `rex do git_changes`. The action uses the foreground process’s directory and opens a right split at 38% width. Opening it again in the same tab and worktree focuses the existing pane.
+
+- The installer copies the runtime to `~/.local/share/rex-changes/app`, installs locked dependencies and adds a marked block to the file reported by `rex config check`. It backs up an existing config before editing it, checks the result and reloads Rex. A failed check or reload triggers a rollback.
+- Pass `--no-shortcut` to `install` to use just the command palette. An existing shortcut reported by `rex keymap` for another action is kept. If you previously installed manually, remove your old `require("rex_changes")` and `git_changes` binding first, then run `rex config check && rex config reload`.
+- Only install from a trusted checkout. Rex executes the installed Lua when it loads the config. The installer leaves symlinked config files and unmanaged app directories alone.
+
+### Update or remove
+
+Run from the source checkout. Reopen the pane to load an update.
+
+```sh
+git pull --ff-only
+bun scripts/cli.ts update
+```
+
+```sh
+bun scripts/cli.ts uninstall
+```
+
+Uninstall removes the managed block and installed app. Config backups, themes, reading preferences and the source checkout stay in place. The installer respects an absolute `XDG_DATA_HOME`. Keep the same data and Rex configuration paths for updates and removal.
+
+### Try it without changing Rex settings
+
+```sh
 bun install --frozen-lockfile
+./changes --demo
 ```
 
-## 启动
+The demo creates a temporary Git repository with two working trees. Open `src/settings/notifications.ts` for a long diff. In a real repository, run the checkout’s `changes` script from the directory you want to inspect. It opens a split in Rex and runs inline elsewhere. Use `--block BLOCK_ID` to target a particular Rex pane.
 
-在 Rex 的交互式终端里运行以下命令，使用临时演示仓库。演示会在系统临时目录下初始化独立的 Git 仓库并创建一个本地初始提交。每次启动都会生成两个工作树，可以在 `feature/notifications` 和 `main` 之间切换，对照各自的修改。
+## Review a change
 
-```sh
-/path/to/rex-changes/changes --demo
-```
-
-在目标 Git 工作树的任意子目录中运行以下命令，打开实际仓库。面板只读，不修改工作区文件或 Git 暂存区。
-
-```sh
-/path/to/rex-changes/changes
-```
-
-在 Rex 内，默认在当前终端右侧分出 38% 宽度。在其他终端会直接运行。通过后台进程调用时，用 `--block BLOCK_ID` 显式指定分屏位置，仓库由启动命令的工作目录决定。
-
-### 在 Rex 中用快捷键打开
-
-启用 [Rex 自定义动作](https://www.superlogical.com/rex/docs/customize/actions) 后，聚焦本地 Git 工作树中的终端，按 `⌥⌘G`，也可以按 `⇧⌘P` 搜索 **Git Changes**。动作读取前台进程的工作目录，支持从子目录打开。首次触发会在右侧打开占宽 38% 的 Changes 窗格。同一个 Rex 标签页、同一 Git 工作树内再次触发，会聚焦已有面板，保留预览和分屏位置。按 `q` 关闭面板。
-
-在插件目录安装依赖后，将动作复制到 Rex 配置目录。以下命令使用 macOS 默认位置。如有自定义路径，以 `rex config check` 显示的 `init.lua` 所在目录为准。
-
-```sh
-mkdir -p ~/.config/rex
-cp changes.lua ~/.config/rex/rex_changes.lua
-```
-
-将以下两行追加到 `~/.config/rex/init.lua`，按实际安装位置修改插件目录和 Bun 路径。只用命令面板时可省略第二行。
-
-```lua
-require("rex_changes"){directory = "/path/to/rex-changes", bun = "/path/to/bun"}
-rex.bind("alt+cmd+g", "git_changes")
-```
-
-运行 `rex config check && rex config reload`，再用 `rex keymap` 核对快捷键。配置对本机 Rex 账号生效。触发动作会执行指定目录下的 `panel.mjs`，仅使用可信的本地安装。更新 Lua 动作后重新复制并加载。停用时移除追加的两行并重新加载即可，切换 Git 分支不会自动停用。
-
-### 切换 Git 工作树
-
-在文件列表左上角点击当前工作树的目录名 `▾`，或按 `t` 打开 Worktrees。每次展开都会重新读取当前仓库的工作树，列出分支和目录路径，勾号标记当前工作树。游离 HEAD 显示短提交号。点击目标行，或用上下键、滚轮选择并按 Enter 确认。按 Esc 或点击外部取消。
-
-切换后从目标工作树根目录浏览，保留 All files / Changed 筛选、树形或列表视图和分屏比例，关闭上一工作树的预览标签。只有面板进程的工作目录会变，原终端和编辑器不受影响。切换不会检出分支、改写文件或暂存修改。目标不可用时保留当前视图。
-
-## 项目结构与 Rex Block 迁移
-
-根目录的 `changes` 负责命令行参数和 Rex 分屏，`changes.lua` 是可选的 Rex 动作模块，`panel.mjs` 将参数交给终端宿主。
-
-| 目录 | 职责 |
+| Control | Action |
 | --- | --- |
-| [src/core](src/core/) | 文件状态、变更统计、目录树和 Diff 解析。只依赖标准 JavaScript |
-| [src/git](src/git/) | 定位本地工作树、读取 Git 数据、每两秒通知面板刷新 |
-| [src/hosts](src/hosts/) | 连接数据源和界面，管理终端渲染器的启动与关闭 |
-| [src/tui](src/tui/) | OpenTUI + React 面板、输入交互、菜单、文件行与图标 |
-| [src/theme](src/theme/) | 默认主题、个人配置加载和校验 |
-| [scripts](scripts/) 与 [tests](tests/) | 演示仓库脚本和自动化测试 |
+| Click the project name or press `t` | List worktrees by branch and path. A check marks the current one. Select with the mouse or arrows and Enter. |
+| `f` or Tab · `v` | Filter to changed files or show all files · switch tree and list views |
+| Click a file or press Space | Preview below the file list. Drag the divider to resize. |
+| `1` · `2` · `3` | Working file · diff with context · full file with changes highlighted |
+| `[` and `]` | Adjust context from 0 to 99 lines per side. The default is 3. |
+| `4` | Render Markdown or view an image. Local links open in tabs. Web links open in the browser when clicked. |
+| `{` and `}` · `w` | Switch tabs · close the current tab |
+| Enter · Esc | Expand a preview · return to the previous view |
+| `?` · `r` · `q` | Show shortcuts · refresh · quit |
 
-目前使用 Rex 的 `com.superlogical.terminal.shell` 分屏。面板通过项目内部的 [ReviewSource](src/core/review.ts) 读取快照和预览，可选的 `subscribe` 负责注册刷新通知并返回清理函数。面板关闭时调用宿主传入的 `onClose`。
+Switching worktrees keeps the filter, layout and split ratio. It closes the old preview tabs and changes only the panel process’s directory. The original terminal stays where it was. Detached worktrees display a short commit ID.
 
-将来接入原生 Block 时，在 `src/hosts/` 增加对应入口，按实际 API 处理工作目录、刷新和销毁。若宿主支持调用本地 Git，可复用 [openRepository](src/git/repository.ts)。若渲染方式不同，可直接使用 `src/core/` 提供的树节点和预览行重建界面。当前没有注册原生 Block。
+The view refreshes every two seconds. Diff shows the net change against HEAD, including staged and unstaged edits. Untracked files appear as additions. Green means added, orange modified, red with a strike deleted, and lilac renamed. Git may report a rename as a deletion and an addition. Blue folders contain changes.
 
-## 自定义主题
+## Appearance and limits
 
-在插件目录运行 `./changes --init-theme`，首次运行会把[内置主题](src/theme/theme.default.json)复制到 `~/.config/rex-changes/theme.json`。如果设置了绝对路径 `XDG_CONFIG_HOME`，则使用 `$XDG_CONFIG_HOME/rex-changes/theme.json`。命令会打印实际路径，重复运行会保留已有文件。
-
-直接修改个人配置即可。颜色使用 `#RRGGBB`，开关使用 `true` 或 `false`。可以只保留要修改的字段，其他项自动继承内置主题。下面的例子把有变更的目录和圆点改成暖金色，保留目录加粗，单独调整未修改文件的颜色。
+Run `./changes --init-theme` to create `~/.config/rex-changes/theme.json` without overwriting an existing file. Override any subset of the [default theme](src/theme/theme.default.json), run `./changes --check-theme` and reopen the panel.
 
 ```json
 {
-  "folders": {
-    "changed": "#e5c18b",
-    "dot": "#e5c18b",
-    "bold": true
-  },
-  "files": {
-    "unchanged": "#999999"
-  }
+  "folders": { "changed": "#e5c18b", "showDot": true },
+  "files": { "unchanged": "#999999" }
 }
 ```
 
-| 配置组 | 控制范围 |
-| --- | --- |
-| `files` | 文件名的五种状态颜色、选中未修改文件时的颜色、删除线开关 |
-| `folders` | 目录名、字重、图标轮廓、展开填色和变更圆点 |
-| `ui` | 面板、标题栏、文字、选中背景、悬停背景和操作提示 |
-| `popup` | 筛选菜单和快捷键浮层 |
-| `diff` | 增删统计、行背景、行号区域、行内差异高亮、滚动条轨道和滑块 |
-| `fallbackIcons` | Nerd Font 文件图标的颜色。Zed Seti 的 SVG 保留原配色 |
+- Theme settings respect `XDG_CONFIG_HOME`. Text and Markdown mode names are saved under `~/.local/state/rex-changes` or `$XDG_STATE_HOME/rex-changes`.
+- Minimum size is 28 columns by 7 rows. Image support depends on the terminal. Zed’s locally installed Seti icons are optional. Use a Nerd Font for fallback glyphs.
+- Text file previews are limited to 2 MiB, lines to 4,096 characters and individual Git outputs to 32 MiB. Images are limited to 16 MiB and 40 megapixels. Only the first frame or page is shown.
+- Use trusted local repositories. Git and local image decoders process their contents. Resolve conflicts and manage submodules outside the panel.
 
-保存后运行 `./changes --check-theme` 检查配置，重新打开面板生效。`r` 只刷新文件。格式错误的字段会回退到默认值，JSON 无法解析时整份配置回退。要恢复全部默认设置，将个人配置内容改为 `{}` 即可。主题只从个人配置目录读取，不读取被审查仓库中的同名文件。
-
-## 操作
-
-顶部显示 Git 工作树根目录名。目录树第一行固定显示项目根目录，可以点击、按 Enter 或空格折叠和展开。从子目录启动时，All files 会定位到当前目录，保留路径中的各级目录，即使当前目录为空也能看到它。文件和变更统计仍覆盖整个工作树。平铺列表只显示文件。演示项目名为 `notifications`，打开 `src/settings/notifications.ts` 可以体验长 Diff。
-
-点击文件会在预览区右侧追加标签。再次点击同一文件会回到原标签，同名文件会带上目录名。滚轮只滚动指针所在区域，浏览文件树时保留当前预览。方向键选中的文件共用一个临时预览位置。每个标签在当前会话中单独保留阅读位置、预览模式和上下文行数。
-
-拖动预览标签栏上方的横线可以调整分屏高度。往上拖扩大预览，往下拖扩大文件树。整条横线都可拖动。在当前面板内切换文件、隐藏预览或从放大模式返回时，保留调整后的比例。
-
-标签放不下时，将指针停在标签栏上，用触控板左右滑动或上下滚动鼠标滚轮，横向浏览标签。滚动标签栏会保留当前文件和正文位置。点击标签或两侧箭头可切换文件。
-
-在 Mac 上，如果横滑时 Rex 侧边栏跟着开合，按住 `⌥ Option` 再横滑，也可以直接在标签栏上上下滚动。想把普通横滑留给内容，可在 Rex 的 [Settings → Interface → Window](https://www.superlogical.com/rex/docs/reference/mac-settings) 中将侧边栏手势改为 Option-swipe。此设置会影响整个 Rex 客户端。
-
-分屏和放大预览都可以点击模式名称或按数字键切换。切换时尽量保持当前工作区行的位置。变更文件首次使用默认选中 Diff，之后新标签沿用最近一次手动选择的模式。未修改的普通文件只显示 File。
-
-Markdown 文件（`.md`、`.markdown`）多一个 Preview 标签，窄窗格下简写为 MD。未修改的文档默认显示排版，按 `1` 可看源码。修改过的文档首次沿用普通文件的模式。Markdown 单独记录模式，切换时不影响其他文件。已删除的文件保留原有的差异查看方式。
-
-模式保存在 `~/.local/state/rex-changes/` 下的 `preview-mode` 和 `markdown-preview`。若 `XDG_STATE_HOME` 是绝对路径，则使用 `$XDG_STATE_HOME/rex-changes/`。只记录模式名，不保存仓库路径或文件内容。
-
-| 按键 | 模式 | 预览内容 |
-| --- | --- | --- |
-| `1` | File | 工作区当前文件，包含暂存之后的编辑，隐藏所有增删标记。已删除文件显示删除提示 |
-| `2` | Diff（默认） | 只看改动块，上下各保留 3 行。点击行数两侧的减号和加号，或按 `[` 和 `]` 在 0 到 99 行之间调整。相邻上下文重叠时合并显示 |
-| `3` | Full Diff | 显示完整代码，在原位置标出新增行和删除行，同时保留未修改部分 |
-| `4` | Preview | 按 Markdown 排版阅读当前文档，支持标题、强调、列表、引用、代码块和表格。长行自动换行，过宽的表格按字段分行。 |
-| `4` | Image | 图片默认按比例适应预览区域。按 Enter 放大或返回分屏，模式栏显示原始尺寸、格式和大小。 |
-
-支持 PNG、JPEG、WebP、GIF、AVIF、TIFF 和 SVG。动图和多页图片只显示第一帧或第一页。单张图片上限为 16 MiB 和 4000 万像素。SVG 可以按 `1` 查看源码。图片有变更时可按 `2` 查看 Git 差异信息，已删除的图片预览 HEAD 中的版本。图片模式独立于文本预览偏好。
-
-在 Preview 中点击带下划线的链接，可以用新标签打开仓库内的文件。已打开的文件会复用原标签。`#标题` 定位到对应章节，`#L20` 定位到源码第 20 行。目录链接优先打开目录下的 README，找不到时在目录树中展开。通过 Changed 访问未修改的文件时，筛选会自动切换到 All files。
-
-本地链接仅查找当前仓库文件列表中的路径。点击图片链接或 `[Image · 说明]` 可在独立标签中预览仓库内的图片。预览文档时不会自动下载外部图片。点击 HTTP 或 HTTPS 链接时交给默认浏览器打开。
-
-预览内容超过可见高度时，右侧显示滚动条。滚动鼠标、拖动滑块或点击轨道都可以移动到其他位置。模式栏右侧空间足够时显示当前范围和总行数，按当前标签排版后的行数计算。点双向箭头放大或返回分屏时会尽量保留阅读位置。
-
-目录名统一加粗。无变更的目录显示为浅灰色，有变更的目录显示为浅蓝色，图标右下角带蓝点。任意层级子目录中的新增、修改、删除和重命名都会标记上级目录。折叠后标记仍然可见，跨目录移动时会标记仍在树中的新旧目录。演示中的 `locales` 没有变更，可以和 `src` 对比。
-
-目录树和列表优先使用本机 Zed 的 Seti Icon Theme。面板读取 `~/Library/Application Support/Zed/extensions/installed/seti-icons` 下的文件名映射和 SVG，通过 sharp 在内存中转换并缓存。文件夹使用单独绘制的灰色线框图标。缺少主题或终端不支持 Kitty 图形协议时，文件图标回退到 Nerd Font 字形。
-
-演示仓库的 `src/components` 同时展示五种文件状态。绿色的 `Avatar.tsx` 是新增文件，橙黄色的 `Badge.tsx` 有修改，浅灰色的 `Icon.tsx` 未修改，选中时会提亮。红色带删除线的 `LegacyAlert.tsx` 已删除，淡紫色的 `Tag.tsx ← Label.tsx` 表示文件由 `Label.tsx` 重命名为 `Tag.tsx`。
-
-每次打开默认选择 All files，按目录树显示 Git 已跟踪的文件和未被忽略的新文件。已删除的变更保留在树中。启动路径以外的空目录不显示，只有一个子目录且没有直接文件的目录会合并显示。选中未修改文件时只读预览暂存区版本，符号链接只显示目标路径。演示仓库默认选中 theme.ts。
-
-文件数量超过一屏时，初次打开只展开项目根目录和通往启动目录或指定文件的路径。点击目录后焦点留在该目录，再次展开时保留子目录的开合状态。窗格至少需要 28 列、7 行，低于 16 行时会直接展开预览。窗格高度达到 40 行时，文件列表每项占两行。展开和收起目录时，行距和预览区分界线保持不变。
-
-文件行右侧显示增删行数，整行都可以点击。已有提交的仓库按当前工作区相对 HEAD 的净变化显示一份 Diff。已暂存和未暂存的修改会合并展示，彼此抵消时提示没有净变化。未跟踪的文件按新增文件预览。
-
-| 操作 | 效果 |
-| --- | --- |
-| 点击左上角工作树名或按 t | 查看和[切换 Git 工作树](#切换-git-工作树) |
-| 点击 View Diff 右侧的图标或按 v | 在目录树和列表之间切换，保留筛选、选中的文件和差异预览 |
-| 点击目录行，或选中目录后按 Enter 或空格 | 折叠或展开目录，不改变暂存区 |
-| 点击文件行、View File 或 View Diff | 打开文件。点击 Hide File、Hide Diff 或最右侧的 × 收起预览，保留已打开的标签 |
-| 点击标签或按 `{`、`}` | 切换文件，文件树跟随定位 |
-| 点击文件名旁的 × 或按 `w` | 关闭单个标签。关闭最后一个可见标签会收起预览 |
-| 点击预览标题栏右侧的双向箭头或按 Enter | 放大查看当前文件或差异 |
-| 选中文件后按空格 | 打开或收起预览 |
-| 按 f 或 Tab | 在 All files 和 Changed 之间切换，当前文件仍可见时保留预览 |
-| 点击左上角筛选按钮 | 在 All files、Changed 中选择，也可以按上下键选择、Enter 确认、Esc 或点击外部关闭 |
-| 点击顶部 Changes 或按 Esc | 退出放大视图，预览中按 Esc 回到纯列表 |
-| 上下键、滚轮 | 上下键选择目录或文件，放大预览后滚动正文。滚轮只滚动所在区域，面板收到失焦通知后暂停响应滚轮 |
-| PgUp 和 PgDn | 长预览按页滚动，没有长预览时按页浏览文件列表 |
-| 左右键 | 横向查看长行 |
-| ?、r 或 q | 查看快捷键、立即刷新或关闭面板 |
-
-每两秒刷新。Files 显示全部文件数，Changes 显示变更文件总数。顶部显示相对 HEAD 的净增删行数，另计未跟踪文本文件。出现 ≈ 时部分文件无法统计。冲突和子模块请在外部处理。局部 Diff 每段最多显示 5000 行。文本模式每行最多 4096 个字符。File 和未跟踪文件的预览上限为 2 MiB，单次 Git 输出上限为 32 MiB。
-
-## 验证
+## Development
 
 ```sh
-cd /path/to/rex-changes
+bun install --frozen-lockfile
 bun run check
 bun test
-rex config check
-sh -n changes
-sh -n scripts/demo.sh
+sh -n changes && sh -n scripts/demo.sh
+bun pm pack --dry-run
 ```
 
-测试运行在临时仓库中，验证审查前后的 Git 索引和工作区内容保持不变，覆盖特殊文件名、二进制文件、混合改动、重命名、删除和工作树隔离。界面测试使用 OpenTUI 测试渲染器验证鼠标、键盘、筛选、窗口缩放和行内高亮。
+[Git](src/git/) implements the [ReviewSource interface](src/core/review.ts). The [terminal host](src/hosts/) connects it to the [UI](src/tui/). Tests use temporary repositories and the OpenTUI test renderer. CI runs on macOS and Linux. The Rex-specific config check runs where the CLI is available.
+
+Licensed under the [MIT License](LICENSE).

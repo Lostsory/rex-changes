@@ -1,5 +1,11 @@
 {
   "name": "rex-changes",
+  "version": "0.1.0",
+  "description": "Review local Git worktrees and diffs in a read-only Rex terminal pane.",
+  "license": "MIT",
+  "repository": "github:Lostsory/rex-changes",
+  "bin": { "rex-changes": "scripts/cli.ts" },
+  "files": ["scripts/cli.ts", "scripts/demo.sh", "changes", "changes.lua", "panel.mjs", "src", "bun.lock", "README.zh-CN.md"],
   "private": true,
   "type": "module",
   "scripts": {

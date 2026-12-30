@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*", "tests/**/*", "panel.mjs"]
+  "include": ["src/**/*", "tests/**/*", "scripts/cli.ts", "panel.mjs"]
 }
