@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.2.0](https://github.com/Lostsory/rex-changes/releases/tag/v1.2.0)
+## [0.1.3](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.3)
 
 - Search the current preview with `⌘F` in Rex, or use `Ctrl+F` or `/`. Jump between matches with Enter and Shift+Enter. The floating search box leaves the preview modes visible.
 - Select text and press `⌥⌘C` in Rex to copy a repository-relative path and line range. Press `c` to copy just the text.
