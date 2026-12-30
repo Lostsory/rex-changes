@@ -12,17 +12,29 @@
 
 25 秒 Rex 实录 · [Rex 官方文档](https://www.superlogical.com/rex/docs) · [查看面板操作](#操作) · [体验示例项目](#免配置体验)
 
-这是一个基于 OpenTUI 和 React 的独立工具，使用 Rex 的终端分屏，也可以在普通终端运行。审查面板只读，不会暂存、提交或检出分支。
+## 功能特性
+
+Rex Changes 基于 [OpenTUI](https://github.com/anomalyco/opentui) 和 React 开发，可以在 Rex 分屏或普通终端中运行。
+
+- **浏览文件**　切换目录树和平铺列表，按需只看变更文件。蓝色目录表示其中有改动。
+- **查看差异**　在局部 Diff、完整 Diff 和文件原文之间切换，自由调整差异片段的上下文行数。
+- **多标签预览**　查看带语法高亮的代码、渲染后的 Markdown 和图片。每个标签单独记住阅读位置。
+- **搜索预览**　在 Rex 中按 `⌘F` 搜索当前预览的全部内容，按 Enter 跳到下一处匹配。
+- **复制代码或位置**　选中文字后按 `c` 复制代码。在 Rex 中按 `⌥⌘C` 复制路径和行号，例如 `src/settings/notifications.ts:24-26`。
+- **切换 Git 工作树**　在面板里查看其他任务的改动，原终端仍停留在当前目录。
+- **调整布局**　上下分屏和左右分屏都能拖动分隔条，面板会分别记住两种布局的比例。
+- **[自定义主题](#自定义主题)**　按需调整文件状态、文件夹、Diff 和语法高亮的配色。
+- **只读审查**　面板不会暂存文件、创建提交或检出分支。
 
 ## 安装到 Rex
 
-在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.2 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.2/install.sh)。
+在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v1.2.0 安装脚本](https://github.com/Lostsory/rex-changes/blob/v1.2.0/install.sh)。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.2/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v1.2.0/install.sh | bash
 ```
 
-脚本从 v0.1.2 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
+脚本从 v1.2.0 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
 
 自动安装运行时支持 macOS 和 Linux 的 ARM64、x86-64 设备，需要 curl、unzip 和 sha256sum 或 shasum。其他平台请自行提供兼容的 Bun。
 
@@ -135,6 +147,8 @@ bun install --frozen-lockfile
 | `folders` | 目录名、字重、图标轮廓、展开填色和变更圆点 |
 | `ui` | 面板、标题栏、文字、选中背景、悬停背景和操作提示 |
 | `popup` | 筛选菜单和快捷键浮层 |
+| `find` | 当前匹配的底色 `current`、文字颜色 `currentText` 和其他匹配的底色 `other` |
+| `find` | `current` 和 `currentText` 控制当前匹配的背景和文字颜色，`other` 控制其他匹配的背景色 |
 | `syntax` | `enabled` 控制语法高亮。可分别调整 `keyword`、`type`、`function`、`string`、`literal`、`comment`、`property` 和 `operator` 的颜色 |
 | `diff` | 增删统计、行背景、行号区域、行内差异高亮、滚动条轨道和滑块 |
 | `fallbackIcons` | Nerd Font 文件图标的颜色。Zed Seti 的 SVG 保留原配色 |
@@ -158,6 +172,12 @@ bun install --frozen-lockfile
 在 Mac 上，如果横滑时 Rex 侧边栏跟着开合，按住 `⌥ Option` 再横滑，也可以直接在标签栏上上下滚动。想把普通横滑留给内容，可在 Rex 的 [Settings → Interface → Window](https://www.superlogical.com/rex/docs/reference/mac-settings) 中将侧边栏手势改为 Option-swipe。此设置会影响整个 Rex 客户端。
 
 分屏和放大预览都可以点击模式名称或按数字键切换。切换时尽量保持当前工作区行的位置。变更文件首次使用默认选中 Diff，之后新标签沿用最近一次手动选择的模式。未修改的普通文件只显示 File。
+
+按 `⌘F` 在预览区右上角打开搜索框。搜索范围是当前标签的预览内容，包括屏幕外的行。搜索按字面匹配，忽略大小写。先拖选单行文字再打开查找，会自动填入选区。Diff 只搜索当前差异片段。要包含未改动的行，切换到 Full Diff。只查修改后的内容，切换到 File。
+
+![在 Diff 中查找并查看当前匹配和总数](docs/screenshots/find.png)
+
+安装时启用快捷键后，Changes 窗格会响应 `⌘F`，其他窗格沿用 Rex 的查找功能。已有自定义绑定时优先使用原绑定。在独立终端或未安装快捷键时，可用 `Ctrl+F` 或 `/`。
 
 File、Diff 和 Full Diff 默认根据文件名自动高亮。内置的 [PrismJS](https://github.com/PrismJS/prism) 在本机运行，无需另装插件。[支持的语言](src/tui/syntax.ts)包括 JavaScript、TypeScript、JSX、TSX、Swift、Kotlin、C/C++、Python、Rust、Go、Shell 和 JSON 等。Markdown 的 Preview 也会高亮标注了语言的代码块，例如 `ts`、`swift` 和 `python`。
 
@@ -203,7 +223,9 @@ Markdown 文件（`.md`、`.markdown`）多一个 Preview 标签，窄窗格下�
 | 点击 View Diff 右侧的图标或按 v | 在目录树和列表之间切换，保留筛选、选中的文件和差异预览 |
 | 点击目录行，或选中目录后按 Enter 或空格 | 折叠或展开目录，不改变暂存区 |
 | 点击文件行、View File 或 View Diff | 打开文件。点击 Hide File、Hide Diff 或最右侧的 × 收起预览，保留已打开的标签 |
+| `⌘F`、`Ctrl+F` 或 `/` | 在当前预览中查找。按 Enter 或 ↓ 跳到下一处，Shift+Enter 或 ↑ 跳到上一处，Esc 关闭搜索 |
 | 在预览正文拖选，按 `c` 或 `Ctrl+C` | 复制可见文字，保留行间空行和缩进，跳过行号和 Diff 标记。松开鼠标不会复制。按 Esc 取消选区。无选区时 Ctrl+C 退出面板 |
+| 在 Rex 预览正文拖选，按 `⌥⌘C` | 复制相对仓库根目录的路径和行号，多行如 `src/settings/notifications.ts:24-26`，单行如 `src/settings/notifications.ts:24`。Diff 优先使用修改后的行号，仅选中删除行时使用旧行号。没有选区时保留剪贴板内容 |
 | 点击标签或按 `{`、`}` | 切换文件，文件树跟随定位 |
 | 点击文件名旁的 × 或按 `w` | 关闭单个标签。关闭最后一个可见标签会收起预览 |
 | 点击预览标题栏右侧的双向箭头或按 Enter | 放大查看当前文件或差异 |

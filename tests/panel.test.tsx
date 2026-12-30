@@ -7,6 +7,7 @@ import { act, useState } from 'react'
 import { ImageRenderable, RGBA, TextAttributes } from '@opentui/core'
 import { testRender } from '@opentui/react/test-utils'
 import { Panel } from '../src/tui/panel'
+import { findMatches, markMatches } from '../src/tui/find'
 import { syntaxInput, syntaxParts } from '../src/tui/syntax'
 import { markdownRows } from '../src/tui/markdown'
 import { resolveMarkdownLink } from '../src/core/markdownLink'
@@ -34,6 +35,18 @@ test.skipIf(!Bun.which('rex'))('Rex loads Git Changes and keeps existing shortcu
     expect(result.diagnostics).toEqual([])
     expect(result.actions).toMatchObject([{ name: 'git_changes', title: 'Git Changes' }])
     expect(result.bindings).toBe(2)
+    const find = 'require("rex_changes"){directory = "/example/rex changes", find = true}'
+    const check = () => JSON.parse(execFileSync('rex', ['config', 'check', config, '--json'], { encoding: 'utf8' }))
+    const withLocation = find.replace('find = true', 'find = true, copy_location = true')
+    writeFileSync(config, withLocation)
+    expect(check()).toMatchObject({ bindings: 2, diagnostics: [] })
+    writeFileSync(config, 'rex.bind("alt+cmd+c", "existing")\n' + withLocation)
+    expect(check().actions.map((a: { name: string }) => a.name)).not.toContain('git_changes_copy_location')
+    expect(check()).toMatchObject({ bindings: 2, diagnostics: [] })
+    writeFileSync(config, find)
+    expect(check()).toMatchObject({ bindings: 1, diagnostics: [] })
+    writeFileSync(config, 'rex.bind("cmd+f", "client.find.open")\n' + find)
+    expect(check()).toMatchObject({ bindings: 1, diagnostics: [] })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -1196,6 +1209,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(frame()).toContain('Expand preview')
     expect(locate('Toggle preview').y).toBe(locate('Space').y)
     expect(locate('Enter').x).toBe(locate('Space').x)
+    expect(locate('Copy location').y).toBe(locate('⌥⌘C').y)
     expect(locate('Quit').y).toBe(locate(' Q ').y)
     await click('×')
     expect(frame()).not.toContain('Keyboard shortcuts')
@@ -1438,7 +1452,7 @@ test('image tabs render local Markdown targets, SVG source, binary diffs and bro
 })
 
 test('preview selection copies only on a keypress and excludes gutters across modes', async () => {
-  const file = { path: 'guide.md', state: 'changed' as const, code: 'M' }
+  const file = { path: 'docs/guide.md', state: 'changed' as const, code: 'M' }
   const copied: string[] = []
   let closed = false
   let opened = false
@@ -1448,7 +1462,7 @@ test('preview selection copies only on a keypress and excludes gutters across mo
         snapshot: () => ({ branch: 'main', rows: [file], allFiles: [file] }),
         preview: (_, mode) => mode === 'file'
           ? ['first line', '', '  last line', '', '[中文链接](https://example.org)']
-          : ['@@ -1 +1 @@', '-old value', '+new value'],
+          : ['@@ -40 +24,3 @@', '-old value', '+new value', '+middle', '+last value'],
       }}
       initialPath={file.path}
       copyText={async (text) => {
@@ -1472,11 +1486,14 @@ test('preview selection copies only on a keypress and excludes gutters across mo
     return [Bun.stringWidth(row.slice(0, row.indexOf(text))) + delta, y]
   }
   const key = (name: string, ctrl = false) => interact(() => view.mockInput.pressKey(name, { ctrl }))
+  const location = () => key('\x1b[99;11u')
   try {
     await interact(() => view.flush())
     await key(' ')
     await key('1')
     await interact(() => view.mockMouse.click(...at('first line', 2)))
+    await location()
+    expect(view.captureCharFrame()).toContain('Select preview text')
     await key('c')
     await interact(() => view.mockMouse.drag(...at('last line', 3), ...at('first line')))
     expect(copied).toEqual([])
@@ -1484,6 +1501,9 @@ test('preview selection copies only on a keypress and excludes gutters across mo
     await key('c')
     expect(copied).toEqual(['first line\n\n  last'])
     expect(view.captureCharFrame()).toContain('Copied')
+    await location()
+    expect(copied.pop()).toBe('docs/guide.md:1-3')
+    expect(view.captureCharFrame()).toContain('Location copied')
     await key('2')
     await key('c')
     expect(copied).toHaveLength(1)
@@ -1491,14 +1511,26 @@ test('preview selection copies only on a keypress and excludes gutters across mo
     await key('c', true)
     expect(closed).toBe(false)
     expect(copied[1]).toBe('old value\nnew value')
+    await location()
+    expect(copied.pop()).toBe('docs/guide.md:24')
+    await interact(() => view.mockMouse.drag(...at('old value'), ...at('old value', 4)))
+    await location()
+    expect(copied.pop()).toBe('docs/guide.md:40')
+    await interact(() => view.mockMouse.drag(...at('new value'), ...at('last value', 4)))
+    await location()
+    expect(copied.pop()).toBe('docs/guide.md:24-26')
     await key('3')
     await interact(() => view.mockMouse.drag(...at('new value', 4), ...at('new value', 8)))
     await key('c')
     expect(copied[2]).toBe('value')
+    await location()
+    expect(copied.pop()).toBe('docs/guide.md:24')
     await key('4')
     await interact(() => view.mockMouse.drag(...at('中文链接'), ...at('中文链接', 7)))
     await key('c')
     expect(copied[3]).toBe('中文链接')
+    await location()
+    expect(copied.pop()).toBe('docs/guide.md:5')
     expect(opened).toBe(false)
     await interact(async () => {
       view.mockInput.pressEscape()
@@ -1597,4 +1629,101 @@ test('syntax input is bounded, uses allowlisted grammars and respects wrapped Ma
   const parts = syntaxParts('llo world', [[0, 5, 'string']], 2)
   expect(parts[0]).toMatchObject({ text: 'llo', fg: palette.syntax.string })
   expect(parts.map((p) => p.text).join('')).toBe('llo world')
+})
+
+test('find matches literal text, wrapped Markdown and styled spans without changing content', () => {
+  const markdown = markdownRows('prefix **hello**中文 again HELLO中文', 11)
+  const result = findMatches(markdown, 'hello中文')
+  expect(result.total).toBe(2)
+  const parts = markdown.flatMap((row, i) => markMatches(row.parts, result.highlights(i, 0)))
+  expect(parts.filter((p) => p.bg === palette.find.current).map((p) => p.text).join('')).toBe('hello中文')
+  expect(parts.filter((p) => p.bg === palette.find.other).map((p) => p.text).join('')).toBe('HELLO中文')
+  const lines = [{ type: 'context' as const, body: '🍊a.*[a.*[' }]
+  const literal = findMatches(lines, 'a.*[')
+  expect(literal.total).toBe(2)
+  expect(literal.locate(1)).toEqual({ row: 0, start: 6 })
+  expect(markMatches([{ text: 'a.*[' }], literal.highlights(0, 1), 6)).toEqual([
+    { text: 'a.*[', bg: palette.find.current, fg: palette.find.currentText },
+  ])
+  expect(findMatches([{ type: 'hunk', body: 'ignored' }], 'ignored').total).toBe(0)
+})
+
+test('find in a preview jumps across the viewport, wraps, and keeps typing out of shortcuts', async () => {
+  const file = { path: 'demo.ts', code: 'M', state: 'changed' as const }
+  const long = '中文'.repeat(55) + 'Qfc.tail'
+  let closed = false
+  const view = await testRender(
+    <Panel
+      source={{
+        snapshot: () => ({ branch: 'main', rows: [file], allFiles: [file] }),
+        preview: (_, mode) => mode === 'file'
+          ? ['file only']
+          : ['@@ -1,40 +1,40 @@', '-qfc.head', '+qfc.head', ...Array(34).fill(' line'), ' ' + long],
+      }}
+      initialPath={file.path}
+      onClose={() => { closed = true }}
+    />,
+    { width: 64, height: 32, exitOnCtrlC: false }
+  )
+  const { mockInput: keys } = view
+  const frame = () => view.captureCharFrame()
+  async function actOn(fn: () => unknown) {
+    await act(async () => { await fn() })
+    await act(async () => { await view.flush() })
+  }
+  try {
+    await actOn(() => view.flush())
+    await actOn(() => keys.pressKey(' '))
+    const modeRow = () => frame().split('\n').findIndex((line) => line.includes('Full Diff'))
+    const before = modeRow()
+    expect(before).toBeGreaterThan(0)
+    await actOn(() => keys.pressKey('f', { ctrl: true }))
+    expect(modeRow()).toBe(before)
+    const findRow = frame().split('\n').findIndex((line) => line.includes('Search in preview'))
+    expect(findRow).toBeGreaterThan(before)
+    expect(frame().split('\n')[findRow]!.indexOf('Search in preview')).toBeGreaterThan(24)
+    function clickFind(label: string) {
+      const rows = frame().split('\n')
+      const y = rows.findIndex((row) => row.includes('↑') && row.includes('↓'))
+      const row = rows[y]!
+      return actOn(() => view.mockMouse.click(Bun.stringWidth(row.slice(0, row.lastIndexOf(label))), y))
+    }
+    await actOn(() => keys.typeText('qfc.'))
+    expect(frame()).toContain('1/3')
+    expect(closed).toBe(false)
+    await actOn(() => keys.pressArrow('up'))
+    expect(frame()).toContain('3/3')
+    expect(frame()).toContain('Qfc.tail')
+    expect(view.captureSpans().lines.some((row) => row.spans.some((s) =>
+      s.text.includes('Qfc') && s.bg.equals(RGBA.fromHex(palette.find.current))
+    ))).toBe(true)
+    await actOn(() => keys.pressEnter())
+    expect(frame()).toContain('1/3')
+    expect(frame()).toContain('qfc.head')
+    await clickFind('↓')
+    expect(frame()).toContain('2/3')
+    await clickFind('↑')
+    expect(frame()).toContain('1/3')
+    await actOn(() => keys.pressKey('f', { ctrl: true }))
+    await actOn(() => keys.typeText('missing'))
+    expect(frame()).toContain('No matches')
+    await actOn(async () => { keys.pressEscape(); await Bun.sleep(80) })
+    expect(frame()).toContain('Full Diff')
+    await actOn(() => keys.pressKey('1'))
+    await actOn(() => keys.pressEnter())
+    await actOn(() => keys.pressKey('/'))
+    await actOn(() => keys.typeText('only'))
+    expect(frame()).toContain('1/1')
+    expect(frame()).toContain('file only')
+    expect(modeRow()).toBeGreaterThan(0)
+    await actOn(() => view.resize(28, 18))
+    expect(frame()).toContain('file only')
+    expect(frame()).toMatch(/only +1\/1 +↑ +↓ +×/)
+    await clickFind('×')
+    expect(frame()).not.toContain('↑')
+    expect(frame()).toContain('file only')
+    expect(closed).toBe(false)
+  } finally {
+    await act(async () => { await view.dispose() })
+  }
 })

@@ -42,7 +42,7 @@ function luaString(path: string) {
 function configBlock(shortcut: boolean) {
   return ['\n' + start,
     'dofile(' + luaString(join(app, 'changes.lua')) + '){directory = ' + luaString(app) +
-      ', bun = ' + luaString(bundled ? runtime : process.execPath) + '}',
+      ', bun = ' + luaString(bundled ? runtime : process.execPath) + (shortcut ? ', find = true, copy_location = true' : '') + '}',
     ...(shortcut ? [binding] : []), end, '',
   ].join('\n')
 }

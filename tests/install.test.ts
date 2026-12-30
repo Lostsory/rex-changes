@@ -48,6 +48,7 @@ test('managed Rex installation preserves config, conflicts and previous releases
     writeFileSync(config, original)
     expect(cli('install').stderr.toString()).toBe('')
     expect(read()).toContain('alt+cmd+g')
+    expect(read()).toContain('copy_location = true')
     expect(read().match(/dofile\(/g)).toHaveLength(1)
     expect(existsSync(panel)).toBe(true)
     const first = read()
@@ -76,6 +77,7 @@ test('managed Rex installation preserves config, conflicts and previous releases
     keys = '[{"keys":["alt+cmd+g"],"action":"existing"}]'
     expect(cli('install').success).toBe(true)
     expect(read()).not.toContain('alt+cmd+g')
+    expect(read()).not.toContain('copy_location')
     expect(cli('uninstall').success).toBe(true)
     expect(existsSync(config)).toBe(false)
     mkdirSync(join(base, 'app'))
@@ -125,11 +127,11 @@ test('piped Bash installer uses GitHub or HTTPS, cleans up and removes itself of
       exec "$REAL_BUN" "$@"
     `, { mode: 0o755 })
     writeFileSync(join(dir, 'rex'), rex, { mode: 0o755 })
-    writeFileSync(join(dir, 'gh'), '#!/bin/sh\n[ "$VIA" = gh ] && [ "$4" = repos/Lostsory/rex-changes/tarball/refs/tags/v0.1.2 ] && cat "$ARCHIVE"\n', { mode: 0o755 })
+    writeFileSync(join(dir, 'gh'), '#!/bin/sh\n[ "$VIA" = gh ] && [ "$4" = repos/Lostsory/rex-changes/tarball/refs/tags/v1.2.0 ] && cat "$ARCHIVE"\n', { mode: 0o755 })
     writeFileSync(join(dir, 'curl'), `#!/bin/sh
       [ "$VIA" = curl ] || exit 1
       case "$*" in
-        *codeload.github.com/Lostsory/rex-changes/tar.gz/refs/tags/v0.1.2*|*bun/releases/download/*) ;;
+        *codeload.github.com/Lostsory/rex-changes/tar.gz/refs/tags/v1.2.0*|*bun/releases/download/*) ;;
         *) exit 1 ;;
       esac
       while [ "$#" -gt 0 ]; do

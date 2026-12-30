@@ -34,8 +34,9 @@ import { ShortcutMenu, shortcutLayout, MenuOptions, useMenuEdges } from './menus
 import { WorktreeMenu, worktreeLayout } from './worktrees'
 import { GraphicIcons, useGraphicIcons } from './icons'
 import { PointerContext, usePanelPointer, usePointer } from './pointer'
+import { usePreviewFind } from './find'
 import { useSyntax } from './syntax'
-import { previewSelection } from './selection'
+import { previewLocation, previewSelection } from './selection'
 import { changeRows } from '../core/tree'
 
 const filters = ['All files', 'Changed'] as const
@@ -379,6 +380,13 @@ function PanelContent({
   }, [sourceLines])
   const digits = Math.max(paneW >= 48 ? 2 : 1, lineDigits)
 
+  const gutter = previewWidth < 44 ? digits : digits * 2 + 1
+  const codeWidth = previewWidth - (activeMode === 'file' ? digits + 7 : gutter + 6)
+  const find = usePreviewFind(
+    showDiff && !showingImage && !menu ? file?.path : undefined,
+    lines, paneW, previewH, codeWidth, offset, pan, tabs.update
+  )
+
   function cancel() {
     setMenu(undefined)
     focusFilter(undefined)
@@ -562,14 +570,36 @@ function PanelContent({
     if (mode === 'full' && h >= 16) return setMode('peek')
     setMode('list')
   }
-  async function copySelection(text: string) {
+  async function copySelection(text: string, success = 'Copied') {
     const selection = renderer.getSelection()
     const status = await copyText?.(text).catch(() => 'failed')
     if (renderer.getSelection() !== selection) return
-    setCopyHint(status === 'copied' ? 'Copied' : status === 'sent' ? 'Sent to terminal' : 'Copy failed')
+    setCopyHint(status === 'copied' ? success : status === 'sent' ? 'Sent to terminal' : 'Copy failed')
   }
   useKeyboard((k) => {
     const key = k.name
+    if (key === 'c' && k.super && k.option) {
+      k.preventDefault()
+      if (k.repeated || menu || !showDiff || showingImage || !file) return
+      const location = previewLocation(renderer.getSelection(), viewport.current, file.path, visible)
+      if (location) void copySelection(location, 'Location copied')
+      else setCopyHint('Select preview text')
+      return
+    }
+    if (find.open && k.ctrl && key === 'c') {
+      const text = previewSelection(renderer.getSelection(), viewport.current)
+      if (text) {
+        k.preventDefault()
+        if (!k.repeated) void copySelection(text)
+        return
+      }
+    }
+    if (find.handle(k, () => {
+      const selected = previewSelection(renderer.getSelection(), viewport.current)
+      renderer.clearSelection()
+      setCopyHint('')
+      return selected
+    })) return
     if (!menu && showDiff && (key === 'c' || key === 'escape')) {
       const text = previewSelection(renderer.getSelection(), viewport.current)
       if (text) {
@@ -933,6 +963,7 @@ function PanelContent({
                         key={offset + i}
                         line={line}
                         syntax={syntax?.[offset + i]}
+                        matches={find.highlights(offset + i)}
                         onLink={followLink}
                         onHint={setTabHint}
                       />
@@ -940,6 +971,7 @@ function PanelContent({
                       <PreviewLine
                         plain={activeMode === 'file'}
                         syntax={syntax?.[offset + i]}
+                        matches={find.highlights(offset + i)}
                         key={offset + i}
                         line={line}
                         width={previewWidth}
@@ -957,6 +989,7 @@ function PanelContent({
                     onSeek={setScroll}
                   />
                 )}
+                {find.overlay}
               </box>
             )}
           </box>

@@ -1,0 +1,218 @@
+import type { InputRenderable, KeyEvent } from '@opentui/core'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { clean, type Line } from '../core/diff'
+import { palette as c } from '../theme/theme'
+import { Button } from './controls'
+import { clamp } from './layout'
+
+type Row = Line | { parts: { text: string }[]; wrapPrefix?: number }
+type Match = { start: number; end: number; active: boolean }
+type Group = { first: number; starts: number[]; rows: { index: number; start: number; prefix: number }[] }
+
+// Search the entire preview, joining soft wraps but excluding gutters and hunk headers.
+// Store offsets rather than a renderable or a styled string per hit.
+export function findMatches(rows: Row[], query: string) {
+  const groups: Group[] = []
+  const ranges = new Map<number, { group: Group; offset: number }>()
+  let total = 0
+  if (query) {
+    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+    for (let i = 0; i < rows.length; i++) {
+      const line = rows[i]!
+      if ('type' in line && !['context', 'add', 'del'].includes(line.type)) continue
+      let text = 'body' in line ? line.body : line.parts.map((p) => clean(p.text)).join('')
+      const segments = [{ index: i, start: 0, prefix: 0 }]
+      while (i + 1 < rows.length) {
+        const next = rows[i + 1]!
+        if (!('parts' in next) || next.wrapPrefix === undefined) break
+        segments.push({ index: ++i, start: text.length, prefix: next.wrapPrefix })
+        text += next.parts.map((p) => clean(p.text)).join('').slice(next.wrapPrefix)
+      }
+      const starts: number[] = []
+      while (pattern.test(text)) starts.push(pattern.lastIndex - query.length)
+      if (!starts.length) continue
+      const group = { first: total, starts, rows: segments }
+      groups.push(group)
+      for (const row of segments) ranges.set(row.index, { group, offset: row.start - row.prefix })
+      total += starts.length
+    }
+  }
+  function locate(index: number) {
+    const group = groups.findLast((g) => g.first <= index)
+    if (!group) return
+    const at = group.starts[index - group.first]!
+    const row = group.rows.findLast((r) => r.start <= at)!
+    return { row: row.index, start: at - row.start + row.prefix }
+  }
+  function highlights(row: number, active: number) {
+    const range = ranges.get(row)
+    if (!range) return
+    const { group, offset } = range
+    const line = rows[row]!
+    const limit = 'parts' in line ? line.parts.reduce((n, p) => n + p.text.length, 0) : line.body.length
+    const hits: Match[] = []
+    for (let i = 0; i < group.starts.length; i++) {
+      const start = group.starts[i]! - offset
+      if (start >= limit) break
+      const end = Math.min(limit, start + query.length)
+      const from = Math.max(start, 'parts' in line ? line.wrapPrefix ?? 0 : 0)
+      if (end > from) hits.push({ start: from, end, active: group.first + i === active })
+    }
+    return hits
+  }
+  return { total, locate, highlights }
+}
+
+export type Matches = Match[] | undefined
+
+// Layer matches over syntax and diff styles without changing selectable text.
+export function markMatches<T extends { text: string }>(
+  parts: T[], matches: Matches, offset = 0
+): (T & { bg?: string; fg?: string })[] {
+  if (!matches?.length) return parts
+  const output: T[] = []
+  let i = 0
+  for (const part of parts) {
+    const end = offset + part.text.length
+    let cursor = offset
+    while (i < matches.length) {
+      const hit = matches[i]!
+      if (hit.start >= end) break
+      if (hit.end <= cursor) {
+        i++
+        continue
+      }
+      if (cursor < hit.start)
+        output.push({ ...part, text: part.text.slice(cursor - offset, hit.start - offset) })
+      output.push({
+        ...part,
+        text: part.text.slice(Math.max(cursor, hit.start) - offset, hit.end - offset),
+        bg: hit.active ? c.find.current : c.find.other,
+        fg: hit.active ? c.find.currentText : c.ui.bright,
+      })
+      cursor = Math.min(end, hit.end)
+      if (hit.end > end) break
+      i++
+    }
+    if (cursor < end) output.push({ ...part, text: part.text.slice(cursor - offset) })
+    offset = end
+  }
+  return output
+}
+
+export function usePreviewFind(
+  path: string | undefined, rows: Row[], width: number, height: number, codeWidth: number,
+  offset: number, pan: number, update: (position: { scroll: number; pan: number }) => void
+) {
+  const [search, setSearch] = useState<{ path: string; query: string; index: number }>()
+  const input = useRef<InputRenderable>(null)
+  const open = !!search && search.path === path
+  const query = open ? search.query : ''
+  const results = useMemo(() => findMatches(rows, query), [rows, query])
+  const index = clamp(search?.index ?? 0, results.total - 1)
+  useLayoutEffect(() => {
+    if (!open) setSearch(undefined)
+  }, [open])
+  useLayoutEffect(() => {
+    if (!open || !results.total) return
+    const { row, start } = results.locate(index)!
+    const line = rows[row]!
+    let pan = 0
+    if ('body' in line && Bun.stringWidth(line.body.slice(0, start + query.length)) >= codeWidth) {
+      const prefix = Array.from(line.body.slice(0, start))
+      const spare = Math.max(0, codeWidth - Bun.stringWidth(query) - 1)
+      pan = prefix.length
+      let left = Math.min(spare, Math.floor(codeWidth / 4))
+      while (pan > 0 && (left -= Bun.stringWidth(prefix[pan - 1]!)) >= 0) pan--
+    }
+    update({ scroll: clamp(row - Math.floor(height / 2), rows.length - height), pan })
+  }, [results, index, height, codeWidth])
+
+  function close() {
+    setSearch(undefined)
+  }
+  function step(delta: number) {
+    if (search && results.total)
+      setSearch({ ...search, index: (index + delta + results.total) % results.total })
+    input.current?.focus()
+  }
+  function handle(k: KeyEvent, selection: () => string) {
+    if (!path) return false
+    const shortcut = k.name === 'f' && (k.ctrl || k.super || k.meta)
+    if (shortcut || (!open && k.sequence === '/')) {
+      k.preventDefault()
+      if (open) {
+        input.current?.focus()
+        input.current?.selectAll()
+      } else {
+        const text = selection()
+        setSearch({ path, query: text.includes('\n') ? '' : text.slice(0, 512), index: 0 })
+      }
+      return true
+    }
+    if (!open) return false
+    if (k.name === 'escape' || (k.ctrl && k.name === 'c')) {
+      k.preventDefault()
+      close()
+    } else if (k.name === 'return' || k.name === 'up' || k.name === 'down') {
+      k.preventDefault()
+      step(k.shift || k.name === 'up' ? -1 : 1)
+    }
+    return true
+  }
+  const count = !query ? '' : results.total
+    ? (index + 1) + '/' + results.total
+    : width >= 36 ? 'No matches' : '0/0'
+  const boxWidth = Math.min(width - 3, Math.max(34, Math.min(46, Math.round(width * 0.47))))
+  const boxHeight = height >= 6 ? 3 : 1
+  const compact = boxWidth < count.length + 22
+  // Leave the scrollbar exposed. If the active match is underneath Find,
+  // move the widget just below it without changing the preview's scroll range.
+  let top = 0
+  const hit = results.locate(index)
+  if (hit && hit.row >= offset && hit.row - offset < boxHeight) {
+    const line = rows[hit.row]!
+    const text = 'body' in line ? line.body : line.parts.map((p) => p.text).join('')
+    const prefix = text.slice(0, hit.start + query.length)
+    const end = 'body' in line
+      ? width - codeWidth + Bun.stringWidth(pan ? Array.from(prefix).slice(pan).join('') : prefix)
+      : 2 + Bun.stringWidth(prefix)
+    if (end > width - boxWidth - 2) top = Math.min(height - boxHeight, hit.row - offset + 1)
+  }
+  const overlay = open && (
+    <box
+      position="absolute"
+      top={top}
+      right={2}
+      zIndex={5}
+      width={boxWidth}
+      height={boxHeight}
+      flexDirection="row"
+      borderStyle="rounded"
+      borderColor={c.popup.border}
+      border={boxHeight === 3}
+      paddingLeft={1}
+      backgroundColor={c.popup.background}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <input
+        ref={input}
+        focused
+        flexGrow={1}
+        minWidth={4}
+        maxLength={512}
+        value={query}
+        placeholder={boxWidth >= 34 ? 'Search in preview' : 'Find…'}
+        placeholderColor={c.ui.secondary}
+        focusedBackgroundColor={c.ui.selection}
+        focusedTextColor={c.ui.bright}
+        onInput={(value) => setSearch({ path: search.path, query: value, index: 0 })}
+      />
+      <text selectable={false} fg={results.total ? c.ui.secondary : c.ui.notice}>{' ' + count + ' '}</text>
+      <Button label={compact ? '↑ ' : ' ↑ '} onPress={() => step(-1)} />
+      <Button label={compact ? '↓ ' : ' ↓ '} onPress={() => step(1)} />
+      <Button label={compact ? '×' : ' × '} onPress={close} />
+    </box>
+  )
+  return { open, overlay, handle, highlights: (row: number) => results.highlights(row, index) }
+}

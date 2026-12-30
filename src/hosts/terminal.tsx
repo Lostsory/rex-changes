@@ -24,7 +24,7 @@ export async function startPanel(directory?: string, initialPath?: string) {
     useMouse: true,
     enableMouseMovement: true,
     consoleMode: 'disabled',
-    useKittyKeyboard: null,
+    useKittyKeyboard: { disambiguate: true },
     backgroundColor: c.ui.background,
     exitOnCtrlC: false,
   })

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.0](https://github.com/Lostsory/rex-changes/releases/tag/v1.2.0)
+
+- Search the current preview with `⌘F` in Rex, or use `Ctrl+F` or `/`. Jump between matches with Enter and Shift+Enter. The floating search box leaves the preview modes visible.
+- Select text and press `⌥⌘C` in Rex to copy a repository-relative path and line range. Press `c` to copy just the text.
+- Find the new shortcuts in the `?` menu and customize match colors in the `find` section of the theme.
+
+![Search results in a diff preview](docs/screenshots/find.png)
+
 ## [0.1.2](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.2)
 
 - Highlight code in File, Diff and Full Diff, plus tagged code blocks in Markdown Preview. Language grammars ship with the app.

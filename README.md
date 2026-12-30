@@ -12,17 +12,29 @@ Review a coding agent’s edits without leaving your terminal. Open **Git Change
 
 25 seconds in Rex · [Rex docs](https://www.superlogical.com/rex/docs) · [Explore the panel](#review-a-change) · [Try the sample project](#try-it-without-changing-rex-settings)
 
-Rex Changes is an independent [OpenTUI](https://github.com/anomalyco/opentui) and React tool. It runs in a Rex terminal split or a standalone terminal. It reads local Git data without staging, committing or checking out branches.
+## Features
+
+Rex Changes runs in a Rex split or a standalone terminal. It uses [OpenTUI](https://github.com/anomalyco/opentui) and React.
+
+- **Browse files** in a directory tree or a flat list. Filter to changed files and follow the blue folders to their contents.
+- **Review diffs** with adjustable context, see changes throughout the full file, or read the working copy on its own.
+- **Open multiple tabs** for syntax-highlighted code, rendered Markdown and images. Each tab remembers your reading position.
+- **[Find text](#find-in-preview)** with `⌘F` in Rex. Jump between matches in the current preview, including off-screen lines.
+- **Copy code or its location.** Select text and press `c` for the code or `⌥⌘C` in Rex for a reference like `src/settings/notifications.ts:24-26`.
+- **Switch Git worktrees** in the panel while your original terminal stays in its current directory.
+- **Arrange the panes** side by side or stacked. Drag the divider once and the panel remembers each layout’s ratio.
+- **Customize the [theme](#appearance-and-limits)** for file states, folders, diffs and syntax highlighting.
+- **Review in read-only mode.** The panel never stages files, creates commits or checks out branches.
 
 ## Install in Rex
 
-Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.2 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.2/install.sh) first.
+Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v1.2.0 installer](https://github.com/Lostsory/rex-changes/blob/v1.2.0/install.sh) first.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.2/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v1.2.0/install.sh | bash
 ```
 
-The installer downloads the matching v0.1.2 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
+The installer downloads the matching v1.2.0 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
 
 Automatic runtime setup supports macOS and Linux on ARM64 and x86-64. It uses curl, unzip and sha256sum or shasum. On other systems, provide a compatible Bun yourself.
 
@@ -98,7 +110,9 @@ The demo creates a temporary Git repository with two working trees. Open `README
 | Click the project name or press `t` | List worktrees by branch and path. A check marks the current one. Select with the mouse or arrows and Enter. |
 | `f` or Tab · `v` | Filter to changed files or show all files · switch tree and list views |
 | Click a file or press Space | Open the preview. Drag the divider to resize. |
+| `⌘F`, `Ctrl+F` or `/` | Find text in the current preview. Enter or ↓ moves forward, Shift+Enter or ↑ moves back, Esc closes Find. |
 | Drag over preview text, then press `c` or `Ctrl+C` | Copy visible text without line numbers or diff signs. Esc clears the selection. Without a selection, Ctrl+C quits. |
+| Select preview text and press `⌥⌘C` in Rex | Copy the repository-relative location, such as `src/settings/notifications.ts:24-26` or `src/settings/notifications.ts:24`. Diff uses working-copy lines unless only deleted lines are selected. An empty selection leaves the clipboard unchanged. |
 | `1` · `2` · `3` | Working file · diff with context · full file with changes highlighted |
 | `[` and `]` | Adjust context from 0 to 99 lines per side. The default is 3. |
 | `4` | Render Markdown or view an image. Local links open in tabs. Web links open in the browser when clicked. |
@@ -111,6 +125,14 @@ Click the split icon next to Expand in the preview tab bar to switch between sta
 Switching worktrees keeps the filter, layout and split ratio. It closes the old preview tabs and changes only the panel process’s directory. The original terminal stays where it was. Detached worktrees display a short commit ID.
 
 The panel checks for changes in the background every two seconds and skips unchanged views. It pauses on terminal blur and checks again on focus. Diff shows the net change against HEAD, including staged and unstaged edits. Untracked files appear as additions. Green means added, orange modified, red with a strike deleted, and lilac renamed. Git may report a rename as a deletion and an addition. Blue folders contain changes.
+
+## Find in preview
+
+Press `⌘F` to open Find in the upper-right corner of the preview. Search is case-insensitive and matches literal text across the current preview, including off-screen rows. Select a single line of text before opening Find to use it as the query. Diff searches the displayed hunks. Switch to Full Diff to include unchanged lines, or File to search just the working copy.
+
+![Find in a diff with the current match and total count](docs/screenshots/find.png)
+
+With shortcuts enabled, the Rex integration sends ⌘F to the Changes pane and opens Rex Find in other panes. An existing custom binding takes precedence. In standalone terminals or with shortcuts disabled, use Ctrl+F or `/`.
 
 ## Syntax highlighting
 
@@ -132,6 +154,7 @@ From a source checkout or the installed app directory (`${XDG_DATA_HOME:-$HOME/.
 }
 ```
 
+- Use `find.current` and `find.currentText` for the active match’s background and text. Set `find.other` for the other matches’ background.
 - Set `syntax.enabled` to `false` to turn off syntax colors. Highlighting skips previews over 12,000 rows or 262,144 UTF-16 code units of input and stops after 1.5 seconds or 60,000 colored spans.
 - Theme settings respect `XDG_CONFIG_HOME`. Text and Markdown mode names are saved under `~/.local/state/rex-changes` or `$XDG_STATE_HOME/rex-changes`.
 - Minimum size is 28 columns by 7 rows. Image support depends on the terminal. Zed’s locally installed Seti icons are optional. Use a Nerd Font for fallback glyphs.

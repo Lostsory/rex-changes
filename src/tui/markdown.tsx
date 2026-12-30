@@ -4,12 +4,13 @@ import { headingSlug } from '../core/markdownLink'
 import { marked, type Token, type MarkedToken, type Tokens } from 'marked'
 import { usePointer } from './pointer'
 import { palette as c } from '../theme/theme'
+import { markMatches, type Matches } from './find'
 import { syntaxParts, type Fence, type Highlight } from './syntax'
 import { clean } from '../core/diff'
 
 type Style = { fg?: string; bg?: string; attributes?: number; href?: string }
 type Part = Style & { text: string }
-type Row = { after: number; parts: Part[]; background?: string; heading?: string; code?: Fence }
+type Row = { after: number; parts: Part[]; background?: string; heading?: string; code?: Fence; wrapPrefix?: number }
 const accent = { fg: c.ui.accent }
 const rule = { fg: c.diff.divider }
 const strong = { fg: c.ui.bright, attributes: Attr.BOLD }
@@ -138,10 +139,12 @@ export function markdownRows(text: string, width: number): Row[] {
     const widthLeft = () => Math.max(4, width - Bun.stringWidth(indent + marker))
     function add(parts: Part[], at = line, background?: string) {
       const prefix = indent + marker
-      for (const row of wrap(parts, widthLeft())) {
+      for (const [n, row] of wrap(parts, widthLeft()).entries()) {
+        const lead = n ? indent + marker : prefix
         rows.push({
           after: at,
-          parts: prefix ? [{ ...accent, text: indent + marker }, ...row] : row,
+          parts: lead ? [{ ...accent, text: lead }, ...row] : row,
+          wrapPrefix: n ? lead.length : undefined,
           background,
         })
         marker = ' '.repeat(Bun.stringWidth(marker))
@@ -242,11 +245,13 @@ export function markdownRows(text: string, width: number): Row[] {
 export function MarkdownLine({
   line,
   syntax,
+  matches,
   onLink,
   onHint,
 }: {
   line: Row
   syntax?: Highlight[]
+  matches?: Matches
   onLink: (href: string) => void
   onHint: (hint: string) => void
 }) {
@@ -298,7 +303,7 @@ export function MarkdownLine({
         selectionFg={c.ui.background}
         {...events}
       >
-        {parts.map(({ text, href, ...style }: Part, i) => (
+        {markMatches(parts, matches).map(({ text, href, ...style }: Part, i) => (
           <span key={i} {...style}>
             {clean(text)}
           </span>

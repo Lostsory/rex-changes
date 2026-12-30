@@ -92,6 +92,8 @@ const shortcuts = [
   ['Switch tabs', '{ }'],
   ['Close tab', 'W'],
   ['Copy selection', 'C'],
+  ['Copy location', '⌥⌘C'],
+  ['Find in preview', '⌘F · /'],
   ['Switch worktree', 'T'],
   ['All / changed', 'F · Tab'],
   ['Tree / list', 'V'],
@@ -103,10 +105,11 @@ export function shortcutLayout(w: number, h: number) {
   const top = h >= 24 ? 3 : 1
   const width = Math.min(32, w - 2)
   const available = h - top
-  const items = shortcuts.filter((_, i) => {
-    if (i === 4 || i === 5) return available >= shortcuts.length + 2
-    if (i === 8) return available >= shortcuts.length - 1
-    if (i === 6 || i === 7) return available >= shortcuts.length
+  const items = shortcuts.filter(([label]) => {
+    if (label === 'Preview mode' || label === 'Context lines') return available >= shortcuts.length + 2
+    if (label === 'Switch tabs' || label === 'Close tab') return available >= shortcuts.length
+    if (label === 'Copy selection' || label === 'Copy location' || label === 'Find in preview')
+      return available >= shortcuts.length - 2
     return true
   })
   const minimum = items.length + 2
@@ -157,7 +160,7 @@ export function ShortcutMenu({
         {grouped && rule}
         {items.map(([label, key], i) => (
           <box key={key}>
-            {grouped && (i === 6 || i === 10) ? rule : spacious && i > 0 ? <box height={1} /> : null}
+            {grouped && (label === 'Switch tabs' || label === 'Switch worktree') ? rule : spacious && i > 0 ? <box height={1} /> : null}
             <box height={1} flexDirection="row" justifyContent="space-between">
               <text fg={c.ui.text}>{label}</text>
               <text selectable={false} bg={c.popup.active} fg={c.popup.keyText}>

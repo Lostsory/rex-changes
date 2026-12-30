@@ -70,6 +70,33 @@ end
 return function(options)
   local panel = options.directory .. "/panel.mjs"
   local bun = options.bun or "bun"
+  local function preview_key(key, name, title, data, fallback)
+    if #rex.bindings{key = key} > 0 then return end
+    rex.action{
+      name = name,
+      title = title,
+      category = "Git",
+      run = function(ctx)
+        local p = ctx.block_id and not ctx.server and process(ctx.block_id)
+        if p and p.script == panel then
+          return checked(rex.block.call(terminal, "write", {
+            block_id = ctx.block_id, data = data,
+          }))
+        end
+        -- Returning false does not restore the client’s built-in Find action.
+        if fallback then rex.client.queue(fallback) end
+      end,
+    }
+    rex.bind(key, name)
+  end
+  if options.find then
+    preview_key("cmd+f", "git_changes_find", "Find in Git Changes", string.char(6), "client.find.open")
+  end
+  if options.copy_location then
+    -- Kitty CSI u encodes Alt+Super+C without colliding with plain C or Ctrl+C.
+    preview_key("alt+cmd+c", "git_changes_copy_location", "Copy Selection Location in Git Changes",
+      string.char(27) .. "[99;11u")
+  end
   rex.action{
     name = "git_changes",
     title = "Git Changes",

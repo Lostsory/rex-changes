@@ -6,6 +6,7 @@ import type { PreviewMode } from '../core/review'
 import { usePointer } from './pointer'
 import { palette as c } from '../theme/theme'
 import { Button } from './controls'
+import { markMatches, type Matches } from './find'
 import { syntaxParts, type Highlight } from './syntax'
 import { clamp, clip } from './layout'
 
@@ -199,6 +200,7 @@ const bold = Attr.BOLD
 export function PreviewLine({
   plain,
   syntax,
+  matches,
   line,
   width,
   pan,
@@ -206,6 +208,7 @@ export function PreviewLine({
 }: {
   plain: boolean
   syntax?: Highlight[]
+  matches?: Matches
   line: Line
   width: number
   pan: number
@@ -215,7 +218,7 @@ export function PreviewLine({
   const content = pan ? Array.from(body).slice(pan).join('') : body
   const offset = body.length - content.length
   function paint(code: string, bg?: string) {
-    if (!syntax && !line.mark) return code
+    if (!syntax && !line.mark && !matches) return code
     // Diff marks and panning count code points, while Prism uses UTF-16 offsets.
     let mark: [number, number] | undefined
     if (line.mark) {
@@ -223,7 +226,8 @@ export function PreviewLine({
       const column = (n: number) => chars.slice(0, Math.max(0, n - pan)).join('').length
       mark = [column(line.mark[0]), column(line.mark[1])]
     }
-    return syntaxParts(code, syntax, offset, mark, bg).map(({ text, fg, bg }, i) => (
+    const parts = syntaxParts(code, syntax, offset, mark, bg)
+    return markMatches(parts, matches, offset).map(({ text, fg, bg }, i) => (
       <span key={i} fg={fg} bg={bg}>{text}</span>
     ))
   }
