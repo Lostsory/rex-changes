@@ -23,11 +23,31 @@ bun install --frozen-lockfile
 /path/to/rex-changes/changes
 ```
 
-在 Rex 内，默认在当前终端右侧分出 38% 宽度。在其他终端会直接运行。通过后台进程调用时，用 `--block BLOCK_ID` 显式指定分屏位置，仓库由启动命令的工作目录决定。另附 `changes.lua` 作为 Rex 自定义动作示例，使用目标终端的前台进程目录，内含本机绝对路径，未全局加载。
+在 Rex 内，默认在当前终端右侧分出 38% 宽度。在其他终端会直接运行。通过后台进程调用时，用 `--block BLOCK_ID` 显式指定分屏位置，仓库由启动命令的工作目录决定。
+
+### 在 Rex 中用快捷键打开
+
+启用 [Rex 自定义动作](https://www.superlogical.com/rex/docs/customize/actions) 后，聚焦本地 Git 工作树中的终端，按 `⌥⌘G`，也可以按 `⇧⌘P` 搜索 **Git Changes**。动作读取前台进程的工作目录，支持从子目录打开。首次触发会在右侧打开占宽 38% 的 Changes 窗格。同一个 Rex 标签页、同一 Git 工作树内再次触发，会聚焦已有面板，保留预览和分屏位置。按 `q` 关闭面板。
+
+在插件目录安装依赖后，将动作复制到 Rex 配置目录。以下命令使用 macOS 默认位置。如有自定义路径，以 `rex config check` 显示的 `init.lua` 所在目录为准。
+
+```sh
+mkdir -p ~/.config/rex
+cp changes.lua ~/.config/rex/rex_changes.lua
+```
+
+将以下两行追加到 `~/.config/rex/init.lua`，按实际安装位置修改插件目录和 Bun 路径。只用命令面板时可省略第二行。
+
+```lua
+require("rex_changes"){directory = "/path/to/rex-changes", bun = "/path/to/bun"}
+rex.bind("alt+cmd+g", "git_changes")
+```
+
+运行 `rex config check && rex config reload`，再用 `rex keymap` 核对快捷键。配置对本机 Rex 账号生效。触发动作会执行指定目录下的 `panel.mjs`，仅使用可信的本地安装。更新 Lua 动作后重新复制并加载。停用时移除追加的两行并重新加载即可，切换 Git 分支不会自动停用。
 
 ## 项目结构与 Rex Block 迁移
 
-根目录保留三个启动入口。`changes` 负责命令行参数和 Rex 分屏，`changes.lua` 提供可选的 Rex 动作，`panel.mjs` 保留现有启动路径并把参数交给终端宿主。
+根目录的 `changes` 负责命令行参数和 Rex 分屏，`changes.lua` 是可选的 Rex 动作模块，`panel.mjs` 将参数交给终端宿主。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -143,7 +163,7 @@ Markdown 文件（`.md`、`.markdown`）多一个 Preview 标签，窄窗格下�
 cd /path/to/rex-changes
 bun run check
 bun test
-rex config check ./changes.lua
+rex config check
 sh -n changes
 sh -n scripts/demo.sh
 ```

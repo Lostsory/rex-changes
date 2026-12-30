@@ -1,6 +1,6 @@
 import { test, expect, spyOn } from 'bun:test'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { act, useState } from 'react'
@@ -15,6 +15,28 @@ import { menuEdges } from '../src/tui/menus'
 import { openRepository } from '../src/git/repository'
 import { localPreviewPreference } from '../src/hosts/previewPreference'
 import sharp from 'sharp'
+
+test.skipIf(!Bun.which('rex'))('Rex loads Git Changes and keeps existing shortcuts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rex changes config-'))
+  try {
+    copyFileSync(join(import.meta.dir, '..', 'changes.lua'), join(dir, 'rex_changes.lua'))
+    const config = join(dir, 'init.lua')
+    writeFileSync(
+      config,
+      [
+        'rex.bind("alt+h", "pane.focus.left")',
+        'require("rex_changes"){directory = "/example/rex changes", bun = "/path/to/bun"}',
+        'rex.bind("alt+cmd+g", "git_changes")',
+      ].join('\n')
+    )
+    const result = JSON.parse(execFileSync('rex', ['config', 'check', config, '--json'], { encoding: 'utf8' }))
+    expect(result.diagnostics).toEqual([])
+    expect(result.actions).toMatchObject([{ name: 'git_changes', title: 'Git Changes' }])
+    expect(result.bindings).toBe(2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('Rex filter popup has matching curved background edges', async () => {
   const [top, bottom] = await menuEdges(16, 18, 35, palette.popup.active)
