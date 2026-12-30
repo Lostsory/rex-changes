@@ -1,0 +1,21 @@
+{
+  "name": "rex-changes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun panel.mjs",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@opentui/core": "0.9.19",
+    "@opentui/react": "0.9.19",
+    "react": "19",
+    "sharp": "0.34.5"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@types/react": "19",
+    "typescript": "5.9"
+  }
+}

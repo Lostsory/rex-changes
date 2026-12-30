@@ -1,0 +1,73 @@
+{
+  "files": {
+    "unchanged": "#a7a7a7",
+    "selectedUnchanged": "#f1f1f1",
+    "added": "#41b76a",
+    "modified": "#eea45f",
+    "deleted": "#ff7474",
+    "renamed": "#c3a1ff",
+    "strikethroughDeleted": true
+  },
+  "folders": {
+    "unchanged": "#b0b0b0",
+    "changed": "#8abbe6",
+    "bold": true,
+    "showDot": true,
+    "dot": "#65aff0",
+    "outline": "#cccccc",
+    "openFill": "#777777"
+  },
+  "ui": {
+    "background": "#191919",
+    "header": "#202020",
+    "selection": "#26303a",
+    "hover": "#242424",
+    "buttonHover": "#323232",
+    "text": "#d0d0d0",
+    "bright": "#f1f1f1",
+    "secondary": "#a7a7a7",
+    "dim": "#8a8a8a",
+    "accent": "#65aff0",
+    "notice": "#d6b078",
+    "error": "#fa625c"
+  },
+  "popup": {
+    "background": "#29292c",
+    "border": "#49494e",
+    "active": "#30435a",
+    "keyText": "#acd6fa"
+  },
+  "diff": {
+    "divider": "#393939",
+    "scrollTrack": "#35383c",
+    "scrollThumb": "#8191a3",
+    "added": "#41b76a",
+    "removed": "#fa625c",
+    "addedText": "#acf2c7",
+    "removedText": "#ffb7b6",
+    "addedLine": "#1b2f23",
+    "removedLine": "#352123",
+    "addedHighlight": "#285d43",
+    "removedHighlight": "#753841",
+    "addedGutter": "#203b2b",
+    "removedGutter": "#44272a",
+    "context": "#202020"
+  },
+  "fallbackIcons": {
+    "typescript": "#519aba",
+    "react": "#519aba",
+    "markdown": "#519aba",
+    "javascript": "#cbcb41",
+    "info": "#519aba",
+    "json": "#cbcb41",
+    "makefile": "#e37933",
+    "license": "#cbcb41",
+    "git": "#41535b",
+    "swift": "#e37933",
+    "kotlin": "#a278df",
+    "python": "#519aba",
+    "shell": "#a7a7a7",
+    "rust": "#fa625c",
+    "default": "#a7a7a7"
+  }
+}
