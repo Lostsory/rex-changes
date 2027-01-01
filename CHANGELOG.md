@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.5](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.5)
+
+- Right-click a preview tab to close it, other tabs, tabs to the left or right, unmodified tracked files, or all tabs. The menu acts on the tab you clicked without switching previews.
+- Right-click a tab, file or folder to copy its absolute or worktree-relative path, or reveal it in Finder on macOS. Press `m` to open the menu for the active tab or the selected tree item when the preview is closed.
+- Reduce memory use by sizing images to the preview pane, decoding one image at a time and storing running match counts for text and diff searches. The panel and background workers use Bun’s low-memory mode.
+
+![Preview tab menu with Close All highlighted in the demo repository](docs/screenshots/context-menu.png)
+
 ## [0.1.4](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.4)
 
 - Browse Git-ignored files in **All files** and preview them from disk. **Changed** and the diff totals continue to exclude them.

@@ -61,7 +61,10 @@ local function open(ctx, bun, panel)
     ratio = 0.62, focus = true,
     layout = rex.layout.block{
       flavor = terminal .. ".shell", label = "Changes",
-      options = {cwd = cwd, shell = "none", login = false, command = {bun, panel, cwd}},
+      options = {
+        cwd = cwd, shell = "none", login = false, env = {NODE_ENV = "production"},
+        command = {bun, "--smol", panel, cwd},
+      },
     },
   })
   return {block_id = split.block_ids[1], reused = false}

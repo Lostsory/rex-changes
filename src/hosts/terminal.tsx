@@ -17,6 +17,13 @@ async function openWebLink(url: string) {
   return (await child.exited) === 0
 }
 
+async function revealInFinder(path: string) {
+  const child = Bun.spawn(['/usr/bin/open', '-R', path], {
+    stdin: 'ignore', stdout: 'ignore', stderr: 'ignore',
+  })
+  return (await child.exited) === 0
+}
+
 export async function startPanel(directory?: string, initialPath?: string) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('Open Changes inside a terminal.')
   const source = openRepository(directory, initialPath)
@@ -36,6 +43,7 @@ export async function startPanel(directory?: string, initialPath?: string) {
       // Rex identifies a running panel by its process directory. Only move this child.
       onWorktreeChange={(path) => process.chdir(path)}
       openWebLink={openWebLink}
+      revealInFinder={process.platform === 'darwin' ? revealInFinder : undefined}
       copyText={async (text) => {
         clipboard ??= createClipboard({
           host: createHostClipboard(),

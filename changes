@@ -28,7 +28,8 @@ else
   repo=$(pwd -P)
 fi
 if [ -z "$target" ]; then
-  exec "$bun" "$here/panel.mjs" "$repo" "$select_path"
+  export NODE_ENV=production
+  exec "$bun" --smol "$here/panel.mjs" "$repo" "$select_path"
 fi
 exec rex split -s "$target" -b "$target" -c "$repo" --split=right --ratio 38 --shell=none \
-  --label Changes -- "$bun" "$here/panel.mjs" "$repo" "$select_path"
+  --env NODE_ENV=production --label Changes -- "$bun" --smol "$here/panel.mjs" "$repo" "$select_path"

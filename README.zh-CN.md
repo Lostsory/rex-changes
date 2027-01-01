@@ -19,6 +19,7 @@ Rex Changes 基于 [OpenTUI](https://github.com/anomalyco/opentui) 和 React 开
 - **浏览文件**　切换目录树和平铺列表，按需展开 Git 忽略的目录，或只看变更文件。
 - **查看差异**　在局部 Diff、完整 Diff 和文件原文之间切换，自由调整差异片段的上下文行数。
 - **多标签预览**　查看带语法高亮的代码、渲染后的 Markdown 和图片。每个标签单独记住阅读位置。
+- **右键菜单**　右键点击标签可批量关闭预览。右键点击标签、文件或目录可复制路径，在 macOS 上还可直接在 Finder 中定位。
 - **搜索预览**　在 Rex 中按 `⌘F` 搜索当前预览的全部内容，按 Enter 跳到下一处匹配。
 - **复制代码或位置**　选中文字后按 `c` 复制代码。在 Rex 中按 `⌥⌘C` 复制路径和行号，例如 `src/settings/notifications.ts:24-26`。
 - **切换 Git 工作树**　在面板里查看其他任务的改动，原终端仍停留在当前目录。
@@ -28,13 +29,13 @@ Rex Changes 基于 [OpenTUI](https://github.com/anomalyco/opentui) 和 React 开
 
 ## 安装到 Rex
 
-在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.4 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.4/install.sh)。
+在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.5 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.5/install.sh)。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.4/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.5/install.sh | bash
 ```
 
-脚本从 v0.1.4 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
+脚本从 v0.1.5 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
 
 自动安装运行时支持 macOS 和 Linux 的 ARM64、x86-64 设备，需要 curl、unzip 和 sha256sum 或 shasum。其他平台请自行提供兼容的 Bun。
 
@@ -230,6 +231,9 @@ Git 忽略的文件和目录用淡色显示。展开忽略目录时只加载下�
 | 在 Rex 预览正文拖选，按 `⌥⌘C` | 复制相对仓库根目录的路径和行号，多行如 `src/settings/notifications.ts:24-26`，单行如 `src/settings/notifications.ts:24`。Diff 优先使用修改后的行号，仅选中删除行时使用旧行号。没有选区时保留剪贴板内容 |
 | 点击标签或按 `{`、`}` | 切换文件，文件树跟随定位 |
 | 点击文件名旁的 × 或按 `w` | 关闭单个标签。关闭最后一个可见标签会收起预览 |
+| 右键点击预览标签 | 关闭当前、其他、左侧、右侧或所有标签。Close Clean 只关闭未修改的已跟踪文件，Close All 也会关闭被筛选隐藏的标签 |
+| 右键点击标签、文件或目录 | 复制绝对路径、相对当前工作树根目录的路径，或在 macOS 的 Finder 中定位 |
+| `m` | 打开当前预览标签的菜单。收起预览后打开文件树选中项的菜单。用 ↑ ↓ 选择，Enter 确认，Esc 取消 |
 | 点击预览标题栏右侧的双向箭头或按 Enter | 放大查看当前文件或差异 |
 | 选中文件后按空格 | 打开或收起预览 |
 | 按 f 或 Tab | 在 All files 和 Changed 之间切换，当前文件仍可见时保留预览 |

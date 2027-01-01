@@ -1,6 +1,6 @@
 {
   "name": "rex-changes",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Review local Git worktrees and diffs in a read-only Rex terminal pane.",
   "license": "MIT",
   "repository": "github:Lostsory/rex-changes",
@@ -11,7 +11,7 @@
   "scripts": {
     "prepack": "cp bun.lock runtime.lock",
     "postpack": "rm -f runtime.lock",
-    "start": "bun panel.mjs",
+    "start": "NODE_ENV=production bun --smol panel.mjs",
     "check": "tsc --noEmit",
     "test": "bun test"
   },

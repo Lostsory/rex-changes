@@ -65,7 +65,7 @@ export function useSyntax(path: string, rows: Row[]) {
       worker?.terminate()
     }
     try {
-      worker = new Worker(new URL('./syntax.worker.ts', import.meta.url))
+      worker = new Worker(new URL('./syntax.worker.ts', import.meta.url), { smol: true })
       worker.onmessage = ({ data }: MessageEvent<Highlight[][]>) => {
         if (!stopped) setResult({ rows, spans: data })
         stop()

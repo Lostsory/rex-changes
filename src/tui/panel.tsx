@@ -1,7 +1,7 @@
 import type { BoxRenderable, MouseEvent } from '@opentui/core'
 import { useBlur, useFocus, useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { basename } from 'node:path'
+import { basename, resolve } from 'node:path'
 import {
   readState,
   readPreview,
@@ -26,9 +26,10 @@ import {
   PreviewScrollbar,
   PreviewTitle,
 } from './preview'
-import { FileTabs, useFileTabs } from './fileTabs'
+import { FileTabs, tabActions, useFileTabs } from './fileTabs'
+import { ContextMenu, contextLayout, type MenuTarget } from './contextMenu'
 import { markdownRows, MarkdownLine } from './markdown'
-import { imageKind, ImagePreview, useImagePreview } from './imagePreview'
+import { imageKind, ImagePreview, previewBounds, useImagePreview } from './imagePreview'
 import { Button, HeaderButton, RowGap, click } from './controls'
 import { ShortcutMenu, shortcutLayout, MenuOptions, useMenuEdges } from './menus'
 import { WorktreeMenu, worktreeLayout } from './worktrees'
@@ -51,6 +52,7 @@ type PanelProps = {
   onWorktreeChange?: (path: string) => void
   copyText?: (text: string) => Promise<'copied' | 'sent' | 'failed'>
   openWebLink?: (url: string) => Promise<boolean>
+  revealInFinder?: (path: string) => Promise<boolean>
   initialPath?: string
   previewPreference?: {
     loadLayout?(): SplitLayout
@@ -98,6 +100,7 @@ function PanelContent({
   previewPreference,
   onClose,
   openWebLink,
+  revealInFinder,
   copyText,
   checkout,
   onSwitch,
@@ -157,11 +160,15 @@ function PanelContent({
   const [copyHint, setCopyHint] = useState('')
   const anchor = useRef<number | undefined>(undefined)
   const [jump, setJump] = useState<{ path: string; fragment: string }>()
-  const [menu, setMenu] = useState<'filter' | 'keys' | Worktree[]>()
+  const [menu, setMenu] = useState<'filter' | 'keys' | Worktree[] | MenuTarget>()
+  const target = typeof menu === 'object' && !Array.isArray(menu) ? menu : undefined
   const [filterFocus, focusFilter] = useState<Filter>()
   const [notice, say] = useState(themeIssues.length ? 'Check theme.json' : '')
   const [focused, setFocused] = useState(true)
-  useBlur(() => setFocused(false))
+  useBlur(() => {
+    setFocused(false)
+    if (target) cancel()
+  })
   useFocus(() => setFocused(true))
   const refresh = (next?: ReviewState) => setTree(next ?? readState(source))
   useEffect(() => {
@@ -284,11 +291,18 @@ function PanelContent({
       : requested === 'file' || changed
   const activeMode = available ? requested : pictureKind ? 'image' : 'file'
   const showingImage = activeMode === 'image'
-  const picture = useImagePreview(source, showDiff && showingImage ? file : undefined)
   const sourceMode = activeMode === 'markdown' || activeMode === 'image' ? 'file' : activeMode
   const previewH = Math.max(1, paneH - (split ? previewHeader : 0))
-  const previewY = h - paneH + (tallPreview ? 1 : 0)
+  const picture = useImagePreview(
+    source, showDiff && showingImage ? file : undefined,
+    previewBounds({ width: paneW, height: previewH }, { width: w, height: h }, renderer.resolution)
+  )
+  const previewY = (detail ? 0 : h - paneH) + (tallPreview ? 1 : 0)
+  const popup = target && contextLayout(target, menuActions(target), w, h)
+  const overlaps = (y: number) => !!popup && y >= popup.top && y < popup.top + popup.height
+  const coveredImage = popup && popup.top + popup.height > h - previewH && popup.left + popup.width > w - paneW
   const coveredTitle =
+    overlaps(previewY) ||
     (picker && previewY < picker.top + picker.height) ||
     (helpOpen && previewY < help.top + help.height) ||
     (filterOpen && !sideBySide && previewY < filterTop + filterHeight)
@@ -313,13 +327,26 @@ function PanelContent({
     [source, file, showDiff, showingImage, sourceMode, context]
   )
   // The repository refreshes every two seconds. Reflow only when text or width changes.
-  const document =
-    activeMode === 'markdown' && showDiff ? sourceLines.map((l) => l.body).join('\n') : undefined
+  const document = useMemo(
+    () => activeMode === 'markdown' && showDiff ? sourceLines.map((l) => l.body).join('\n') : undefined,
+    [activeMode, showDiff, sourceLines]
+  )
   const rendered = useMemo(
     () => (document === undefined ? undefined : markdownRows(document, Math.max(8, paneW - 6))),
     [document, paneW]
   )
   const lines = rendered ?? sourceLines
+  // A quiet list can otherwise keep a large document's heap until the next
+  // allocation burst. Wait for the view to settle and skip rapid reopens.
+  const largeText = lines.length >= 10000
+  const wasLarge = useRef(false)
+  useEffect(() => {
+    const released = wasLarge.current && !largeText
+    wasLarge.current = largeText
+    if (!released) return
+    const timer = setTimeout(() => Bun.gc(true), 250)
+    return () => clearTimeout(timer)
+  }, [largeText])
   const syntax = useSyntax(file?.path ?? '', lines)
   const offset = clamp(scroll, lines.length - previewH)
   const visible = lines.slice(offset, offset + previewH)
@@ -514,14 +541,54 @@ function PanelContent({
     if (treeView) setFolded(new Set([...folded].filter((folder) => !path.startsWith(folder))))
     pick(target, mode === 'full' ? 'full' : 'peek')
   }
-  function closeTab(path: string) {
+  function closeTabs(paths: string[] | 'all') {
     cancel()
-    tabs.close(path)
-    if (path !== file?.path) return
-    const i = tabs.paths.indexOf(path)
-    const neighbor = tabs.paths[i + 1] ?? tabs.paths[i - 1]
+    const removed = paths === 'all' ? 'all' : new Set(paths)
+    tabs.close(removed)
+    if (removed === 'all') return setMode('list')
+    if (!file || !removed.has(file.path)) return
+    const i = tabs.paths.indexOf(file.path)
+    const neighbor = tabs.paths.slice(i + 1).find((p) => !removed.has(p))
+      ?? tabs.paths.slice(0, i).findLast((p) => !removed.has(p))
     if (neighbor) selectTab(neighbor)
     else setMode('list')
+  }
+  function closeTab(path: string) {
+    closeTabs([path])
+  }
+  function openMenu(kind: MenuTarget['kind'], path: string, event?: MouseEvent) {
+    if (event && event.button !== 2) return
+    event?.stopPropagation()
+    event?.preventDefault()
+    cancel()
+    setHoverPath(undefined)
+    const x = event?.x ?? (kind === 'tab' && sideBySide ? listW + 2 : 2)
+    const y = event?.y ?? (kind === 'tab' ? previewY : headH + Math.max(0, index - start) * stride)
+    setMenu({ kind, path, x, y })
+  }
+  async function copyPath(path: string) {
+    cancel()
+    const status = await copyText?.(path).catch(() => 'failed')
+    say(status === 'copied' ? 'Path copied' : status === 'sent' ? 'Sent to terminal' : 'Copy failed')
+  }
+  function menuActions(item: MenuTarget) {
+    const relative = item.path.replace(/\/$/, '') || '.'
+    const absolute = worktrees && resolve(worktrees.current, relative)
+    const groups = item.kind === 'tab'
+      ? tabActions(item.path, file?.path, tabs.paths, files, h, closeTabs)
+      : []
+    groups.push([
+      { label: 'Copy Path', disabled: !absolute || !copyText, run: () => absolute && copyPath(absolute) },
+      { label: 'Copy Relative Path', disabled: !copyText, run: () => copyPath(relative) },
+    ])
+    if (absolute && revealInFinder) groups.push([{
+      label: 'Reveal in Finder',
+      run: async () => {
+        cancel()
+        if (!await revealInFinder(absolute).catch(() => false)) say('Cannot reveal in Finder')
+      },
+    }])
+    return groups
   }
   function switchView() {
     cancel()
@@ -592,6 +659,10 @@ function PanelContent({
   }
   useKeyboard((k) => {
     const key = k.name
+    if (target) {
+      if (key === 'escape' || key === 'backspace' || key === 'm') cancel()
+      return
+    }
     if (key === 'c' && k.super && k.option) {
       k.preventDefault()
       if (k.repeated || menu || !showDiff || showingImage || !file) return
@@ -632,6 +703,11 @@ function PanelContent({
     if (key === 'escape' || key === 'backspace') return menu ? cancel() : back()
     if (key === 't' && !detail && worktrees && !k.repeated) return toggleWorktrees()
     if (choices) return
+    if (!menu && key === 'm' && !k.repeated) {
+      if (showDiff && file) openMenu('tab', file.path)
+      else if (cursor) openMenu('tree', cursor.path)
+      return
+    }
     if (showDiff && !menu && file) {
       if (key === 'w' && !k.repeated) return closeTab(file.path)
       if (k.sequence === '{' || k.sequence === '}') {
@@ -698,7 +774,7 @@ function PanelContent({
       }))
     : []
   const headerActions = (
-    <GraphicIcons.Provider value={graphics}>
+    <GraphicIcons.Provider value={graphics && !overlaps((detail ? tallPreview : roomy) ? 1 : 0)}>
       <HeaderButton
         name="refresh"
         tall={detail ? tallPreview : roomy}
@@ -744,6 +820,7 @@ function PanelContent({
         paths={tabs.paths}
         onSelect={selectTab}
         onClose={closeTab}
+        onContextMenu={(e, path) => openMenu('tab', path, e)}
         onHint={setTabHint}
       />
     )
@@ -763,12 +840,19 @@ function PanelContent({
             <Button label=" ‹ Changes " onPress={back} tint={c.ui.accent} />
             <box width={1} />
             {tabs.paths.length > 1 && w >= 38 ? (
-              <GraphicIcons.Provider value={graphics}>{fileTabs(w - 18)}</GraphicIcons.Provider>
+              <GraphicIcons.Provider value={graphics && !coveredTitle}>{fileTabs(w - 18)}</GraphicIcons.Provider>
             ) : (
-              <PreviewTitle
-                path={source.projectName ? source.projectName + '/' + file.path : file.path}
+              <box
                 width={w - 18}
-              />
+                height={titleHeight}
+                justifyContent="center"
+                onMouseDown={(e) => openMenu('tab', file.path, e)}
+              >
+                <PreviewTitle
+                  path={source.projectName ? source.projectName + '/' + file.path : file.path}
+                  width={w - 18}
+                />
+              </box>
             )}
             {headerActions}
           </box>
@@ -856,6 +940,7 @@ function PanelContent({
               const y = headH + i * stride
               const iconRight = 4 + Math.min(treeView ? entry.depth * 2 : 0, Math.floor(listW / 4))
               const covered =
+                (overlaps(y) && popup && iconRight > popup.left) ||
                 (picker && y < picker.top + picker.height) ||
                 (filterOpen && y < filterTop + filterHeight) ||
                 (helpOpen && y < help.top + help.height && iconRight > w - help.width - 1)
@@ -871,6 +956,7 @@ function PanelContent({
                   key={entry.path}
                   height={stride}
                   flexShrink={0}
+                  onMouseDown={(e) => openMenu('tree', entry.path, e)}
                   {...pointer.hover(
                     () => setHoverPath(entry.path),
                     () => setHoverPath(undefined)
@@ -960,7 +1046,7 @@ function PanelContent({
               </GraphicIcons.Provider>
             )}
 
-            {showingImage && !coveredTitle && (
+            {showingImage && !coveredTitle && !coveredImage && (
               <ImagePreview picture={picture} width={paneW} height={previewH} />
             )}
             {!showingImage && (
@@ -1009,7 +1095,7 @@ function PanelContent({
           </box>
         )}
       </box>
-      {(filterOpen || helpOpen || choices) && (
+      {(filterOpen || helpOpen || choices || popup) && (
         <box
           position="absolute"
           top={0}
@@ -1017,9 +1103,14 @@ function PanelContent({
           width={w}
           height={h}
           zIndex={10}
-          onMouseDown={click(cancel)}
+          onMouseDown={(e) => {
+            e.stopPropagation()
+            cancel()
+          }}
         >
-          {picker && choices && worktrees ? (
+          {popup ? (
+            <ContextMenu layout={popup} />
+          ) : picker && choices && worktrees ? (
             <WorktreeMenu
               layout={picker}
               items={choices}

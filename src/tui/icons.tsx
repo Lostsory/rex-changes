@@ -143,7 +143,7 @@ async function renderIcon(variant: string, background: string) {
     : folder
     ? Buffer.from(folderSvg(name.startsWith('openFolder'), name.endsWith(':changed'), background))
     : await Bun.file(join(seti, 'icons', name + '.svg')).bytes()
-  const { default: sharp } = await import('sharp')
+  const { default: sharp } = await import('./raster')
   const size = folder || headerIcon ? 64 : 56
   const pad = (64 - size) / 2
   const image = sharp(svg, { density: 288 })

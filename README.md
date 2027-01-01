@@ -19,6 +19,7 @@ Rex Changes runs in a Rex split or a standalone terminal. It uses [OpenTUI](http
 - **Browse files** in a tree or a flat list. Expand Git-ignored folders on demand or filter to changes only.
 - **Review diffs** with adjustable context, see changes throughout the full file, or read the working copy on its own.
 - **Open multiple tabs** for syntax-highlighted code, rendered Markdown and images. Each tab remembers your reading position.
+- **Right-click a tab** to close several previews at once. Right-click a tab or tree entry to copy its path or reveal it in Finder on macOS.
 - **[Find text](#find-in-preview)** with `⌘F` in Rex. Jump between matches in the current preview, including off-screen lines.
 - **Copy code or its location.** Select text and press `c` for the code or `⌥⌘C` in Rex for a reference like `src/settings/notifications.ts:24-26`.
 - **Switch Git worktrees** in the panel while your original terminal stays in its current directory.
@@ -28,13 +29,13 @@ Rex Changes runs in a Rex split or a standalone terminal. It uses [OpenTUI](http
 
 ## Install in Rex
 
-Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.4 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.4/install.sh) first.
+Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.5 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.5/install.sh) first.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.4/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.5/install.sh | bash
 ```
 
-The installer downloads the matching v0.1.4 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
+The installer downloads the matching v0.1.5 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
 
 Automatic runtime setup supports macOS and Linux on ARM64 and x86-64. It uses curl, unzip and sha256sum or shasum. On other systems, provide a compatible Bun yourself.
 
@@ -117,6 +118,9 @@ The demo creates a temporary Git repository with two working trees. Open `README
 | `[` and `]` | Adjust context from 0 to 99 lines per side. The default is 3. |
 | `4` | Render Markdown or view an image. Local links open in tabs. Web links open in the browser when clicked. |
 | `{` and `}` · `w` | Switch tabs · close the current tab |
+| Right-click a preview tab | Close that tab, others, tabs to its left or right, clean tracked files, or all tabs. Close All also clears tabs hidden by the filter. |
+| Right-click a tab, file or folder | Copy the absolute path or the path relative to the current worktree, or reveal the item in Finder on macOS. |
+| `m` | Open the menu for the active preview tab or, with the preview closed, the selected tree item. Use ↑/↓ and Enter to choose, Esc to cancel. |
 | Enter · Esc | Expand a preview · return to the previous view |
 | `?` · `r` · `q` | Show shortcuts · refresh · quit |
 

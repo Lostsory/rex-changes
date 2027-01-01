@@ -67,7 +67,7 @@ export function MenuOptions<T extends string>({
 
 // Draw the outer margin and the half-row highlight in the same terminal row.
 export async function menuEdges(columns: number, cellWidth: number, cellHeight: number, color: string) {
-  const { default: sharp } = await import('sharp')
+  const { default: sharp } = await import('./raster')
   const width = columns * cellWidth
   const svg =
     Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${cellHeight}">
@@ -91,6 +91,7 @@ const shortcuts = [
   ['Context lines', '[ ]'],
   ['Switch tabs', '{ }'],
   ['Close tab', 'W'],
+  ['Context menu', 'M'],
   ['Copy selection', 'C'],
   ['Copy location', '⌥⌘C'],
   ['Find in preview', '⌘F · /'],
@@ -107,7 +108,8 @@ export function shortcutLayout(w: number, h: number) {
   const available = h - top
   const items = shortcuts.filter(([label]) => {
     if (label === 'Preview mode' || label === 'Context lines') return available >= shortcuts.length + 2
-    if (label === 'Switch tabs' || label === 'Close tab') return available >= shortcuts.length
+    if (label === 'Switch tabs' || label === 'Close tab' || label === 'Context menu')
+      return available >= shortcuts.length
     if (label === 'Copy selection' || label === 'Copy location' || label === 'Find in preview')
       return available >= shortcuts.length - 2
     return true

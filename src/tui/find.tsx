@@ -9,54 +9,76 @@ type Row = Line | { parts: { text: string }[]; wrapPrefix?: number }
 type Match = { start: number; end: number; active: boolean }
 type Group = { first: number; starts: number[]; rows: { index: number; start: number; prefix: number }[] }
 
-// Search the entire preview, joining soft wraps but excluding gutters and hunk headers.
-// Store offsets rather than a renderable or a styled string per hit.
+// Store just the running hit count per row for text and diffs. Recompute column
+// offsets for visible rows only. Soft-wrapped Markdown can span multiple rows.
 export function findMatches(rows: Row[], query: string) {
-  const groups: Group[] = []
   const ranges = new Map<number, { group: Group; offset: number }>()
+  const counts = new Uint32Array(query ? rows.length + 1 : 0)
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+  const textOf = (line: Row) =>
+    'body' in line ? line.body : line.parts.map((p) => clean(p.text)).join('')
+  function startsIn(text: string) {
+    const starts: number[] = []
+    while (pattern.test(text)) starts.push(pattern.lastIndex - query.length)
+    return starts
+  }
   let total = 0
   if (query) {
-    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
     for (let i = 0; i < rows.length; i++) {
       const line = rows[i]!
-      if ('type' in line && !['context', 'add', 'del'].includes(line.type)) continue
-      let text = 'body' in line ? line.body : line.parts.map((p) => clean(p.text)).join('')
-      const segments = [{ index: i, start: 0, prefix: 0 }]
-      while (i + 1 < rows.length) {
-        const next = rows[i + 1]!
-        if (!('parts' in next) || next.wrapPrefix === undefined) break
-        segments.push({ index: ++i, start: text.length, prefix: next.wrapPrefix })
-        text += next.parts.map((p) => clean(p.text)).join('').slice(next.wrapPrefix)
+      const first = i
+      if ('body' in line) {
+        if (line.type === 'context' || line.type === 'add' || line.type === 'del') {
+          while (pattern.test(line.body)) total++
+        }
+      } else {
+        let text = textOf(line)
+        const segments = [{ index: i, start: 0, prefix: 0 }]
+        while (i + 1 < rows.length) {
+          const next = rows[i + 1]!
+          if (!('parts' in next) || next.wrapPrefix === undefined) break
+          segments.push({ index: ++i, start: text.length, prefix: next.wrapPrefix })
+          text += textOf(next).slice(next.wrapPrefix)
+        }
+        const starts = startsIn(text)
+        if (starts.length) {
+          const group = { first: total, starts, rows: segments }
+          for (const row of segments) ranges.set(row.index, { group, offset: row.start - row.prefix })
+          total += starts.length
+        }
       }
-      const starts: number[] = []
-      while (pattern.test(text)) starts.push(pattern.lastIndex - query.length)
-      if (!starts.length) continue
-      const group = { first: total, starts, rows: segments }
-      groups.push(group)
-      for (const row of segments) ranges.set(row.index, { group, offset: row.start - row.prefix })
-      total += starts.length
+      for (let j = first; j <= i; j++) counts[j + 1] = total
     }
   }
   function locate(index: number) {
-    const group = groups.findLast((g) => g.first <= index)
-    if (!group) return
+    if (index < 0 || index >= total) return
+    let lo = 0, hi = rows.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (counts[mid + 1]! <= index) lo = mid + 1
+      else hi = mid
+    }
+    const group = ranges.get(lo)?.group
+    if (!group) return { row: lo, start: startsIn(textOf(rows[lo]!))[index - counts[lo]!]! }
     const at = group.starts[index - group.first]!
     const row = group.rows.findLast((r) => r.start <= at)!
     return { row: row.index, start: at - row.start + row.prefix }
   }
   function highlights(row: number, active: number) {
     const range = ranges.get(row)
-    if (!range) return
-    const { group, offset } = range
+    if (!query || !rows[row] || (!range && counts[row] === counts[row + 1])) return
     const line = rows[row]!
     const limit = 'parts' in line ? line.parts.reduce((n, p) => n + p.text.length, 0) : line.body.length
+    const offset = range?.offset ?? 0
+    const first = range?.group.first ?? counts[row]!
+    const starts = range?.group.starts ?? startsIn(textOf(line))
     const hits: Match[] = []
-    for (let i = 0; i < group.starts.length; i++) {
-      const start = group.starts[i]! - offset
+    for (let i = 0; i < starts.length; i++) {
+      const start = starts[i]! - offset
       if (start >= limit) break
       const end = Math.min(limit, start + query.length)
       const from = Math.max(start, 'parts' in line ? line.wrapPrefix ?? 0 : 0)
-      if (end > from) hits.push({ start: from, end, active: group.first + i === active })
+      if (end > from) hits.push({ start: from, end, active: first + i === active })
     }
     return hits
   }

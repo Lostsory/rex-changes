@@ -47,7 +47,7 @@ function repositorySource(dir: string, common: string, prefix = '', initialPath?
     image: (file, previous) => readImage(dir, file, previous),
     subscribe(refresh) {
       // Keep Git subprocesses off the TUI thread. Only one scan may be in flight.
-      const worker = new Worker(new URL('./poll.ts', import.meta.url))
+      const worker = new Worker(new URL('./poll.ts', import.meta.url), { smol: true })
       let stopped = false
       let timer: ReturnType<typeof setTimeout>
       worker.onerror = () => {

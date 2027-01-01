@@ -14,6 +14,7 @@ import { resolveMarkdownLink } from '../src/core/markdownLink'
 import { fileIcon, GraphicIcons, Icon, iconPng } from '../src/tui/icons'
 import { palette } from '../src/theme/theme'
 import { menuEdges } from '../src/tui/menus'
+import { prepareImage, previewBounds } from '../src/tui/imagePreview'
 import { openRepository } from '../src/git/repository'
 import { localPreviewPreference } from '../src/hosts/previewPreference'
 import sharp from 'sharp'
@@ -680,6 +681,112 @@ test('file tabs append once, restore independent positions and close without hid
   }
 })
 
+test('context menus target the clicked tree row or tab and close groups without switching on right-click', async () => {
+  const first = { path: 'dir/sub/a name.ts', code: 'M', plus: 1, minus: 1, state: 'changed' as const }
+  const second = { path: 'b.ts', code: '', state: 'clean' as const }
+  const third = { ...first, path: 'c.ts' }
+  const root = '/work/tree example'
+  const copied: string[] = []
+  const revealed: string[] = []
+  const source = {
+    projectName: 'example',
+    worktrees: { current: root, list: () => [], open: () => { throw Error() } },
+    snapshot: () => ({ branch: 'main', rows: [first, third], allFiles: [first, second, third] }),
+    preview: (file: typeof first | typeof second) => ['@@ -1 +1 @@', '-old', '+content ' + file.path],
+  }
+  const view = await testRender(
+    <Panel
+      source={source}
+      onClose={() => {}}
+      copyText={async (path) => { copied.push(path); return 'copied' }}
+      revealInFinder={async (path) => { revealed.push(path); return true }}
+    />,
+    { width: 84, height: 36 }
+  )
+  const frame = () => view.captureCharFrame().split('\n')
+  const header = () => frame().findIndex((line) => line.includes('⤢'))
+  const tabs = () => frame()[header()]!
+  async function interact(fn: () => void | Promise<void>) {
+    await act(async () => { await fn() })
+    await act(async () => { await view.flush() })
+  }
+  const click = (label: string, button: 0 | 2 = 0, y = frame().findIndex((s) => s.includes(label))) =>
+    interact(() => {
+      const line = frame()[y]
+      if (!line?.includes(label)) throw Error('Missing ' + label + '\n' + view.captureCharFrame())
+      return view.mockMouse.click(Bun.stringWidth(line.slice(0, line.indexOf(label))), y, button)
+    })
+  const tabMenu = (label: string) => click(label, 2, header())
+  const key = (key: string) => interact(() => view.mockInput.pressKey(key))
+  try {
+    await interact(() => {})
+    await click('dir/sub', 2)
+    expect(view.captureCharFrame()).not.toContain('Close All')
+    await click('Reveal in Finder')
+    expect(revealed).toEqual([root + '/dir/sub'])
+    await click('a name.ts', 2)
+    await click('Copy Relative Path')
+    expect(copied).toEqual([first.path])
+    expect(header()).toBe(-1)
+    await click('example', 2, frame().findIndex((s) => s.trim().endsWith(' example')))
+    await key('ARROW_DOWN')
+    await key('RETURN')
+    expect(copied[1]).toBe(root)
+    await click('a name.ts')
+    await click('b.ts')
+    await click('c.ts')
+    await tabMenu('a name.ts')
+    await click('Copy Path')
+    expect(copied[2]).toBe(root + '/' + first.path)
+    expect(view.captureCharFrame()).toContain('content c.ts')
+    await tabMenu('a name.ts')
+    await click('Close Left') // disabled
+    expect(view.captureCharFrame()).toContain('Close All')
+    await interact(() => view.mockMouse.click(82, 34))
+    expect(view.captureCharFrame()).not.toContain('Close All')
+    await tabMenu('b.ts')
+    await click('Close Right')
+    expect(tabs()).not.toContain('c.ts')
+    expect(view.captureCharFrame()).toContain('content b.ts')
+    await tabMenu('b.ts')
+    await click('Close Left')
+    expect(tabs()).not.toContain('a name.ts')
+    await click('a name.ts')
+    await click('c.ts')
+    await tabMenu('a name.ts')
+    await click('Close Clean')
+    expect(tabs()).toMatch(/a name.ts.*c.ts/)
+    expect(tabs()).not.toContain(' b.ts ')
+    await tabMenu('a name.ts')
+    await click('Close Others')
+    expect(tabs()).not.toContain('c.ts')
+    expect(view.captureCharFrame()).toContain('content dir/sub/a name.ts')
+    await key('m')
+    expect(view.captureCharFrame()).toContain('Close All')
+    await interact(async () => {
+      view.mockInput.pressEscape()
+      await Bun.sleep(80)
+    })
+    expect(view.captureCharFrame()).not.toContain('Close All')
+    await click('c.ts')
+    await tabMenu('a name.ts')
+    await click('Close All')
+    expect(header()).toBe(-1)
+    await click('c.ts')
+    expect(tabs()).not.toContain('a name.ts')
+    await tabMenu('c.ts')
+    await interact(() => { view.renderer.emit('blur') })
+    expect(view.captureCharFrame()).not.toContain('Close All')
+    await interact(() => { view.renderer.emit('focus') })
+    await interact(() => view.resize(28, 7))
+    await click('c.ts', 2)
+    await click('Close All')
+    expect(view.captureCharFrame()).toContain('All ▾')
+  } finally {
+    await act(async () => { await view.dispose() })
+  }
+})
+
 test('All files can expand ignored folders and preview files without marking any changes', async () => {
   const local = { path: 'build/local.txt', code: '', state: 'ignored' as const }
   const snapshot = (loaded = false) => ({
@@ -1265,6 +1372,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(locate('Toggle preview').y).toBe(locate('Space').y)
     expect(locate('Enter').x).toBe(locate('Space').x)
     expect(locate('Copy location').y).toBe(locate('⌥⌘C').y)
+    expect(locate('Context menu').y).toBe(locate(' M ').y)
     expect(locate('Quit').y).toBe(locate(' Q ').y)
     await click('×')
     expect(frame()).not.toContain('Keyboard shortcuts')
@@ -1398,6 +1506,24 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     rmdirSync(dirname(dir))
   }
 }, 15000)
+
+test('image previews fit the pane, preserve original dimensions and grow on expansion', async () => {
+  const terminal = { width: 100, height: 40 }
+  const pixels = { width: 1600, height: 1280 }
+  const small = previewBounds({ width: 50, height: 8 }, terminal, pixels)
+  expect(small).toEqual({ width: 768, height: 256 })
+  expect(previewBounds({ width: 51, height: 9 }, terminal, pixels)).toEqual(small)
+  const large = previewBounds(terminal, terminal, pixels)
+  expect(previewBounds(terminal, terminal, { width: 4000, height: 3000 }))
+    .toEqual({ width: 2048, height: 2048 })
+  const png = await sharp({ create: { width: 1200, height: 800, channels: 4, background: '#274e87' } })
+    .png().toBuffer()
+  const preview = await prepareImage(png, small)
+  expect(preview.info).toContain('1200×800')
+  expect(await sharp(preview.data).metadata()).toMatchObject({ width: 384, height: 256 })
+  const expanded = await prepareImage(png, large)
+  expect(await sharp(expanded.data).metadata()).toMatchObject({ width: 1200, height: 800 })
+})
 
 test('image tabs render local Markdown targets, SVG source, binary diffs and broken files', async () => {
   const doc = { path: 'notes.md', state: 'clean' as const, code: '' }
@@ -1701,6 +1827,27 @@ test('find matches literal text, wrapped Markdown and styled spans without chang
     { text: 'a.*[', bg: palette.find.current, fg: palette.find.currentText },
   ])
   expect(findMatches([{ type: 'hunk', body: 'ignored' }], 'ignored').total).toBe(0)
+})
+
+test('search indexes dense results across gaps and skips diff headers', () => {
+  const row = { type: 'context' as const, body: 'ab AB' }
+  const rows = [
+    { type: 'meta' as const, body: 'ab' },
+    ...Array(50000).fill(row),
+    { type: 'hunk' as const, body: 'ab' },
+    { type: 'context' as const, body: 'none' },
+    { type: 'del' as const, body: '🍊ab' },
+  ]
+  const found = findMatches(rows, 'ab')
+  expect(found.total).toBe(100001)
+  expect(found.locate(0)).toEqual({ row: 1, start: 0 })
+  expect(found.locate(99999)).toEqual({ row: 50000, start: 3 })
+  expect(found.locate(100000)).toEqual({ row: 50003, start: 2 })
+  expect(found.highlights(50001, 99999)).toBeUndefined()
+  expect(found.highlights(50000, 99999)).toEqual([
+    { start: 0, end: 2, active: false },
+    { start: 3, end: 5, active: true },
+  ])
 })
 
 test('find in a preview jumps across the viewport, wraps, and keeps typing out of shortcuts', async () => {
