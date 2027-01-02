@@ -23,14 +23,13 @@ import {
   previewTabs,
   type DisplayMode,
   PreviewDivider,
-  PreviewScrollbar,
   PreviewTitle,
 } from './preview'
 import { FileTabs, tabActions, useFileTabs } from './fileTabs'
 import { ContextMenu, contextLayout, type MenuTarget } from './contextMenu'
 import { markdownRows, MarkdownLine } from './markdown'
 import { imageKind, ImagePreview, previewBounds, useImagePreview } from './imagePreview'
-import { Button, HeaderButton, RowGap, click } from './controls'
+import { Button, HeaderButton, RowGap, Scrollbar, click } from './controls'
 import { ShortcutMenu, shortcutLayout, MenuOptions, useMenuEdges } from './menus'
 import { WorktreeMenu, worktreeLayout } from './worktrees'
 import { GraphicIcons, useGraphicIcons } from './icons'
@@ -108,11 +107,13 @@ function PanelContent({
 }: PanelProps & { checkout?: Checkout; onSwitch: (next: Checkout) => void }) {
   const { width: w, height: h } = useTerminalDimensions()
   const pointer = usePointer()
-  function scrollWheel(move: (n: number) => void) {
+  function scrollWheel(move: (n: number) => void, horizontal?: (n: number) => void) {
     return (e: MouseEvent) => {
-      if (!pointer.scroll(e)) return
-      if (e.scroll?.direction === 'up') move(-1)
-      if (e.scroll?.direction === 'down') move(1)
+      if (!pointer.scroll(e) || !e.scroll) return
+      const { direction } = e.scroll
+      if (direction === 'left' || direction === 'right') horizontal?.(direction === 'left' ? -3 : 3)
+      else if (horizontal && e.modifiers.shift) horizontal(direction === 'up' ? -3 : 3)
+      else move(direction === 'up' ? -1 : 1)
     }
   }
   const tiny = h < 12
@@ -121,7 +122,7 @@ function PanelContent({
   // Keep row hit targets stationary when the tree grows beyond the viewport.
   const stride = h >= 40 ? 2 : 1
   const renderer = useRenderer()
-  const graphics = useGraphicIcons()
+  const { graphics, redrawIcons } = useGraphicIcons()
   const [tree, setTree] = useState<ReturnType<typeof readState>>(() => checkout?.tree ?? readState(source))
   const [filter, setFilter] = useState<Filter>(checkout?.filter ?? 'All files')
   const [treeView, setTreeView] = useState(checkout?.treeView ?? true)
@@ -171,6 +172,11 @@ function PanelContent({
   })
   useFocus(() => setFocused(true))
   const refresh = (next?: ReviewState) => setTree(next ?? readState(source))
+  function manualRefresh() {
+    refresh()
+    if (graphics !== false) redrawIcons()
+    say('Refreshed')
+  }
   useEffect(() => {
     if (focused) return source.subscribe?.(refresh)
   }, [source, focused])
@@ -199,7 +205,7 @@ function PanelContent({
     files.find((f) => f.state !== 'ignored') ??
     files[0]
   const tabs = useFileTabs(allFiles, files, file?.path)
-  const { scroll, pan, context } = tabs.view
+  const { scroll, context } = tabs.view
   const setScroll = (scroll: number) => tabs.update({ scroll })
   const folderIndex = folderFocus !== undefined ? entries.findIndex((e) => e.path === folderFocus) : -1
   const index =
@@ -242,7 +248,7 @@ function PanelContent({
   const headH = detail ? titleHeight + 1 + Number(detailGap) : listHeader
   const helpOpen = !detail && !tiny && menu === 'keys'
   const help = shortcutLayout(w, h)
-  const helpEdges = useMenuEdges(graphics && !tiny && w >= 28, help.width, renderer.resolution, w, h)
+  const helpEdges = useMenuEdges(graphics !== false && !tiny && w >= 28, help.width, renderer.resolution, w, h)
   const filterOpen = !detail && menu === 'filter'
   const worktrees = source.worktrees
   const choices = !detail && Array.isArray(menu) ? menu : undefined
@@ -253,7 +259,7 @@ function PanelContent({
   const filterHeight = filters.length + (filterBorder ? 2 : 0) + (spaced ? filters.length - 1 : 0)
   // All files has both the longest label and the largest count.
   const filterWidth = Math.max(15, filters[0].length + String(allFiles.length).length + 5)
-  const edges = useMenuEdges(graphics && filterBorder, filterWidth, renderer.resolution, w, h)
+  const edges = useMenuEdges(graphics !== false && filterBorder, filterWidth, renderer.resolution, w, h)
   const space = Math.max(1, h - headH)
   const inset = split && h >= 20 ? 1 : 0
   const previewHeader = titleHeight + inset + 1
@@ -267,6 +273,8 @@ function PanelContent({
   const paneH = split ? panes.paneHeight : space
   const capacity = Math.max(1, Math.floor(listH / stride))
   const pinned = entries[0]?.path === '' && capacity > 1 ? 1 : 0
+  const listScrollable = count > capacity
+  const rowWidth = listW - (listScrollable ? 2 : 0)
   // The wheel moves the viewport independently. Explicit navigation reveals the selection.
   const start = clamp(
     freeScroll ? top : Math.max(index - capacity + 1, Math.min(top, index - pinned)),
@@ -292,15 +300,15 @@ function PanelContent({
   const activeMode = available ? requested : pictureKind ? 'image' : 'file'
   const showingImage = activeMode === 'image'
   const sourceMode = activeMode === 'markdown' || activeMode === 'image' ? 'file' : activeMode
-  const previewH = Math.max(1, paneH - (split ? previewHeader : 0))
+  const bodyH = Math.max(1, paneH - (split ? previewHeader : 0))
   const picture = useImagePreview(
     source, showDiff && showingImage ? file : undefined,
-    previewBounds({ width: paneW, height: previewH }, { width: w, height: h }, renderer.resolution)
+    previewBounds({ width: paneW, height: bodyH }, { width: w, height: h }, renderer.resolution)
   )
   const previewY = (detail ? 0 : h - paneH) + (tallPreview ? 1 : 0)
   const popup = target && contextLayout(target, menuActions(target), w, h)
   const overlaps = (y: number) => !!popup && y >= popup.top && y < popup.top + popup.height
-  const coveredImage = popup && popup.top + popup.height > h - previewH && popup.left + popup.width > w - paneW
+  const coveredImage = popup && popup.top + popup.height > h - bodyH && popup.left + popup.width > w - paneW
   const coveredTitle =
     overlaps(previewY) ||
     (picker && previewY < picker.top + picker.height) ||
@@ -318,7 +326,7 @@ function PanelContent({
     return { nameColumn, plusWidth, minusWidth }
   }, [files])
   const columns = {
-    nameColumn: listW >= 48 ? Math.min(nameColumn + 1, Math.floor(listW * 0.39)) : 0,
+    nameColumn: rowWidth >= 48 ? Math.min(nameColumn + 1, Math.floor(rowWidth * 0.39)) : 0,
     plusWidth,
     minusWidth,
   }
@@ -348,10 +356,38 @@ function PanelContent({
     return () => clearTimeout(timer)
   }, [largeText])
   const syntax = useSyntax(file?.path ?? '', lines)
+  // Measure the whole document once so vertical scrolling never moves the
+  // gutter or changes the horizontal range. Markdown wraps to fit instead.
+  const { lineDigits, longest } = useMemo(() => {
+    let maxLine = 0, longest = 0
+    if (!rendered) {
+      for (const line of sourceLines) {
+        maxLine = Math.max(maxLine, line.before ?? 0, line.after ?? 0)
+        if (line.type === 'context' || line.type === 'add' || line.type === 'del')
+          longest = Math.max(longest, Bun.stringWidth(line.body))
+      }
+    }
+    return { lineDigits: String(maxLine).length, longest }
+  }, [sourceLines, rendered])
+  const digits = Math.max(paneW >= 48 ? 2 : 1, lineDigits)
+  // Decide the gutter before reserving the bottom row. That row can itself
+  // make the vertical scrollbar necessary when the file fits exactly.
+  const initialWidth = paneW - (lines.length > bodyH ? 2 : 0)
+  const singleGutter = initialWidth < 44
+  const gutter = singleGutter ? digits : digits * 2 + 1
+  const margin = activeMode === 'file' ? digits + 7 : gutter + 6
+  const horizontal = bodyH > 1 && longest > Math.max(1, initialWidth - margin)
+  const previewH = bodyH - Number(horizontal)
   const offset = clamp(scroll, lines.length - previewH)
   const visible = lines.slice(offset, offset + previewH)
   const scrollable = lines.length > previewH
   const previewWidth = scrollable ? paneW - 2 : paneW
+  const codeWidth = Math.max(1, previewWidth - margin)
+  const maxPan = Math.max(0, longest - codeWidth)
+  const pan = clamp(tabs.view.pan, maxPan)
+  useLayoutEffect(() => {
+    if (showDiff && tabs.view.pan !== pan) tabs.update({ pan })
+  }, [showDiff, tabs.view.pan, pan])
   const viewport = useRef<BoxRenderable>(null)
   useLayoutEffect(() => {
     renderer.clearSelection()
@@ -403,19 +439,9 @@ function PanelContent({
       setScroll(clamp(match < 0 ? lines.length : match, lines.length - previewH))
     } else if (scroll !== offset) setScroll(offset)
   }, [lines, offset, scroll, previewH, showDiff, jump])
-  // Reserve space for both revisions across the entire preview, even for sparse hunks.
-  const lineDigits = useMemo(() => {
-    let maxLine = 0
-    for (const line of sourceLines) maxLine = Math.max(maxLine, line.before ?? 0, line.after ?? 0)
-    return String(maxLine).length
-  }, [sourceLines])
-  const digits = Math.max(paneW >= 48 ? 2 : 1, lineDigits)
-
-  const gutter = previewWidth < 44 ? digits : digits * 2 + 1
-  const codeWidth = previewWidth - (activeMode === 'file' ? digits + 7 : gutter + 6)
   const find = usePreviewFind(
     showDiff && !showingImage && !menu ? file?.path : undefined,
-    lines, paneW, previewH, codeWidth, offset, pan, tabs.update
+    lines, paneW, previewH, codeWidth, offset, pan, maxPan, tabs.update
   )
 
   function cancel() {
@@ -629,10 +655,13 @@ function PanelContent({
     select(rows[0]?.path)
     setMode('list')
   }
-  function scrollList(n: number) {
-    if (count <= capacity) return
+  function seekList(position: number | ((previous: number) => number)) {
+    if (!listScrollable) return
     setFreeScroll(true)
-    setTop((previous) => clamp(previous + n, count - capacity))
+    setTop(position)
+  }
+  function scrollList(n: number) {
+    seekList((previous) => clamp(previous + n, count - capacity))
   }
   function moveList(n: number) {
     setFreeScroll(false)
@@ -645,6 +674,9 @@ function PanelContent({
   function moveDiff(amount: number) {
     cancel()
     tabs.update(({ scroll }) => ({ scroll: clamp(scroll + amount, lines.length - previewH) }))
+  }
+  function moveAcross(amount: number) {
+    if (maxPan) tabs.update(({ pan }) => ({ pan: clamp(pan + amount, maxPan) }))
   }
   function back() {
     cancel()
@@ -671,11 +703,16 @@ function PanelContent({
       else setCopyHint('Select preview text')
       return
     }
-    if (find.open && k.ctrl && key === 'c') {
+    // Find keeps keyboard focus even after a drag in the preview. Only a
+    // completed selection in the preview takes precedence over typing "c".
+    if (!menu && showDiff && (key === 'c' || (!find.open && key === 'escape'))) {
       const text = previewSelection(renderer.getSelection(), viewport.current)
       if (text) {
         k.preventDefault()
-        if (!k.repeated) void copySelection(text)
+        if (key === 'escape') {
+          renderer.clearSelection()
+          setCopyHint('')
+        } else if (!k.repeated) void copySelection(text)
         return
       }
     }
@@ -685,16 +722,6 @@ function PanelContent({
       setCopyHint('')
       return selected
     })) return
-    if (!menu && showDiff && (key === 'c' || key === 'escape')) {
-      const text = previewSelection(renderer.getSelection(), viewport.current)
-      if (text) {
-        if (key === 'escape') {
-          renderer.clearSelection()
-          setCopyHint('')
-        } else if (!k.repeated) void copySelection(text)
-        return
-      }
-    }
     if (key === 'q' || (k.ctrl && key === 'c')) {
       onClose()
       return
@@ -739,7 +766,7 @@ function PanelContent({
     if (k.sequence === '?' && !detail && !tiny) return setMenu(menu === 'keys' ? undefined : 'keys')
     if ((key === 'tab' || key === 'f') && !detail && !k.repeated)
       return switchFilter(showAll ? 'Changed' : 'All files')
-    if (key === 'r') return refresh()
+    if (key === 'r' && !k.repeated) return manualRefresh()
     if (key === 'v' && !detail && !k.repeated) return switchView()
     if (!detail && cursor?.kind === 'folder' && (key === 'space' || key === 'return')) {
       if (!k.repeated) toggleFolder(cursor.path)
@@ -754,9 +781,7 @@ function PanelContent({
     if (key === 'pageup') scrollable ? moveDiff(-previewH) : step(pinned - capacity)
     if (key === 'home' || (key === 'g' && !k.shift)) step(-Infinity)
     if (key === 'end' || (key === 'g' && k.shift)) step(Infinity)
-    if (showDiff && !showingImage && !rendered && key === 'right')
-      tabs.update(({ pan }) => ({ pan: pan + 8 }))
-    if (showDiff && key === 'left') tabs.update(({ pan }) => ({ pan: Math.max(0, pan - 8) }))
+    if (showDiff && (key === 'left' || key === 'right')) moveAcross(key === 'left' ? -8 : 8)
   })
 
   if (w < minPaneWidth || h < 7)
@@ -774,14 +799,11 @@ function PanelContent({
       }))
     : []
   const headerActions = (
-    <GraphicIcons.Provider value={graphics && !overlaps((detail ? tallPreview : roomy) ? 1 : 0)}>
+    <GraphicIcons.Provider value={!overlaps((detail ? tallPreview : roomy) ? 1 : 0) && graphics}>
       <HeaderButton
         name="refresh"
         tall={detail ? tallPreview : roomy}
-        onPress={() => {
-          refresh()
-          say('Refreshed')
-        }}
+        onPress={manualRefresh}
       />
       {!detail && !tiny && (
         <HeaderButton
@@ -800,7 +822,7 @@ function PanelContent({
     ? showingImage
       ? range
       : range || offset + 1 + ' / ' + lines.length
-    : count > capacity
+    : listScrollable
     ? start + 1 + '–' + (start + capacity - pinned) + ' / ' + (count - pinned)
     : ''
   const hint = viewHint ? (treeView ? 'List view · v' : 'Tree view · v') : ''
@@ -840,7 +862,7 @@ function PanelContent({
             <Button label=" ‹ Changes " onPress={back} tint={c.ui.accent} />
             <box width={1} />
             {tabs.paths.length > 1 && w >= 38 ? (
-              <GraphicIcons.Provider value={graphics && !coveredTitle}>{fileTabs(w - 18)}</GraphicIcons.Provider>
+              <GraphicIcons.Provider value={!coveredTitle && graphics}>{fileTabs(w - 18)}</GraphicIcons.Provider>
             ) : (
               <box
                 width={w - 18}
@@ -926,7 +948,7 @@ function PanelContent({
           </box>
           {!tiny && (
             <box height={1} paddingX={1}>
-              <RowGap width={listW - 2} below={stride === 2 ? colors[0] : c.ui.background} />
+              <RowGap width={rowWidth - 2} below={stride === 2 ? colors[0] : c.ui.background} />
             </box>
           )}
         </>
@@ -938,7 +960,7 @@ function PanelContent({
               // Kitty draws images separately from terminal text. Keep the
               // covered rows in place but don't send images through the popup.
               const y = headH + i * stride
-              const iconRight = 4 + Math.min(treeView ? entry.depth * 2 : 0, Math.floor(listW / 4))
+              const iconRight = 4 + Math.min(treeView ? entry.depth * 2 : 0, Math.floor(rowWidth / 4))
               const covered =
                 (overlaps(y) && popup && iconRight > popup.left) ||
                 (picker && y < picker.top + picker.height) ||
@@ -946,7 +968,7 @@ function PanelContent({
                 (helpOpen && y < help.top + help.height && iconRight > w - help.width - 1)
               const row = {
                 selected: entry === cursor,
-                width: listW,
+                width: rowWidth,
                 height: stride,
                 rowColor: colors[i]!,
                 below: colors[i + 1] ?? c.ui.background,
@@ -954,6 +976,7 @@ function PanelContent({
               return (
                 <box
                   key={entry.path}
+                  width={rowWidth}
                   height={stride}
                   flexShrink={0}
                   onMouseDown={(e) => openMenu('tree', entry.path, e)}
@@ -962,7 +985,7 @@ function PanelContent({
                     () => setHoverPath(undefined)
                   )}
                 >
-                  <GraphicIcons.Provider value={graphics && !covered}>
+                  <GraphicIcons.Provider value={!covered && graphics}>
                     {entry.kind === 'folder' ? (
                       <FolderRow {...row} entry={entry} onToggle={() => toggleFolder(entry.path)} />
                     ) : (
@@ -978,6 +1001,17 @@ function PanelContent({
                 </box>
               )
             })}
+            {listScrollable && (
+              <box position="absolute" right={0} top={pinned * stride}>
+                <Scrollbar
+                  length={listH - pinned * stride}
+                  visible={capacity - pinned}
+                  total={count - pinned}
+                  offset={start}
+                  onSeek={seekList}
+                />
+              </box>
+            )}
             {empty && (error || !treeView || !folded.has('')) && (
               <box flexGrow={1} justifyContent="center" alignItems="center">
                 <text fg={error ? c.ui.error : c.ui.secondary}>
@@ -998,7 +1032,7 @@ function PanelContent({
         {showDiff && (
           <box width={paneW} height={paneH} overflow="hidden">
             {split && (
-              <GraphicIcons.Provider value={graphics && !coveredTitle}>
+              <GraphicIcons.Provider value={!coveredTitle && graphics}>
                 <box
                   height={titleHeight}
                   flexDirection="row"
@@ -1054,7 +1088,7 @@ function PanelContent({
                 height={previewH}
                 flexDirection="row"
                 overflow="hidden"
-                onMouseScroll={scrollWheel(moveDiff)}
+                onMouseScroll={scrollWheel(moveDiff, moveAcross)}
               >
                 <box ref={viewport} width={previewWidth} height={previewH}>
                   {visible.map((line, i) =>
@@ -1075,6 +1109,8 @@ function PanelContent({
                         key={offset + i}
                         line={line}
                         width={previewWidth}
+                        codeWidth={codeWidth}
+                        singleGutter={singleGutter}
                         pan={pan}
                         digits={digits}
                       />
@@ -1082,14 +1118,29 @@ function PanelContent({
                   )}
                 </box>
                 {scrollable && (
-                  <PreviewScrollbar
-                    height={previewH}
+                  <Scrollbar
+                    length={previewH}
                     total={lines.length}
                     offset={offset}
                     onSeek={setScroll}
                   />
                 )}
                 {find.overlay}
+              </box>
+            )}
+            {horizontal && (
+              <box
+                height={1}
+                paddingLeft={margin - 1}
+                onMouseScroll={scrollWheel((n) => moveAcross(n * 3), moveAcross)}
+              >
+                <Scrollbar
+                  horizontal
+                  length={codeWidth}
+                  total={longest}
+                  offset={pan}
+                  onSeek={(pan) => tabs.update({ pan })}
+                />
               </box>
             )}
           </box>

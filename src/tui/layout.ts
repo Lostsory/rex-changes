@@ -1,5 +1,29 @@
 export const clamp = (n: number, limit: number) => Math.max(0, Math.min(n, limit))
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+// Scroll in terminal cells. Keep a blank cell when the left edge bisects a
+// wide glyph, but never put padding or an ellipsis in the selectable text.
+export function previewSlice(body: string, pan: number, width: number) {
+  if (!pan && Bun.stringWidth(body) <= width) return { code: body, offset: 0, pad: 0 }
+  if (/^[\x20-\x7e]*$/.test(body)) {
+    return { code: body.slice(pan, pan + width), offset: Math.min(pan, body.length), pad: 0 }
+  }
+  let column = 0
+  let offset = 0
+  let end = 0
+  let pad = 0
+  for (const { segment, index } of segmenter.segment(body)) {
+    const next = column + Bun.stringWidth(segment)
+    if (column < pan) {
+      offset = end = index + segment.length
+      pad = Math.max(0, next - pan)
+    } else if (next > pan + width) break
+    else end = index + segment.length
+    column = next
+  }
+  return { code: body.slice(offset, end), offset, pad }
+}
+
 export function clip(value: string, room: number, tail = false) {
   if (room <= 0) return ''
   if (Bun.stringWidth(value) <= room) return value

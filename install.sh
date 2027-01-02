@@ -54,7 +54,7 @@ compatible() {
 }
 
 main() {
-  local repo=Lostsory/rex-changes release=v0.1.5
+  local repo=Lostsory/rex-changes release=v0.1.6
   local command=${1:-install}
   case "$command" in
     -h|--help) echo 'Usage: bash install.sh [install [--no-shortcut] | update | doctor | uninstall]'; return ;;

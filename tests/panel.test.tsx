@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { act, useState } from 'react'
 import { ImageRenderable, RGBA, TextAttributes } from '@opentui/core'
+import { ManualClock } from '@opentui/core/testing'
 import { testRender } from '@opentui/react/test-utils'
 import { Panel } from '../src/tui/panel'
 import { findMatches, markMatches } from '../src/tui/find'
@@ -103,7 +104,7 @@ test('folder toggles keep the same image node, coordinates and outline', async (
   function Demo() {
     const [open, setOpen] = useState(false)
     return (
-      <GraphicIcons.Provider value={true}>
+      <GraphicIcons.Provider value={1}>
         <box id="folder" paddingLeft={4} height={1} onMouseDown={() => setOpen(!open)}>
           <Icon
             name={open ? 'openFolder' : 'folder'}
@@ -170,6 +171,78 @@ test('folder toggles keep the same image node, coordinates and outline', async (
     const [left, right] = await bounds(icon)
     expect(left! + right!).toBe(63)
     expect(right! - left!).toBeGreaterThan(34)
+  }
+})
+
+test('Kitty icons recover on focus, wake, resize and refresh without resetting the preview', async () => {
+  const clock = new ManualClock()
+  const source = {
+    snapshot: () => ({
+      branch: 'demo',
+      rows: [],
+      allFiles: [{ path: 'src/demo.txt', code: '', state: 'clean' as const }],
+    }),
+    preview: () => Array.from({ length: 80 }, (_, i) => 'Preview ' + i),
+  }
+  await iconPng('openFolder')
+  const view = await testRender(<Panel source={source} onClose={() => {}} />, { width: 80, height: 30, clock })
+  const { renderer } = view
+  const now = spyOn(Date, 'now')
+  async function step(fn: () => void) {
+    await act(async () => { fn() })
+    await act(async () => { await view.renderOnce() })
+  }
+  function folder() {
+    const queue = renderer.root.getChildren()
+    for (const node of queue) {
+      if (node instanceof ImageRenderable && node.y === 6) return node
+      queue.push(...node.getChildren())
+    }
+    throw Error('Expected folder image')
+  }
+  try {
+    Object.defineProperty(renderer, 'capabilities', {
+      configurable: true, value: { ...renderer.capabilities, image_protocol: 'kitty' },
+    })
+    await step(() => renderer.emit('capabilities', renderer.capabilities))
+    await step(() => view.mockInput.pressKey(' '))
+    await step(() => view.mockInput.pressKey('\x1b[6~')) // Page Down
+    const preview = view.captureCharFrame().split('\n').find((row) => row.includes('Preview '))
+    expect(preview).toBeDefined()
+    expect(preview).not.toContain('Preview 0')
+    const original = folder()
+    await step(() => clock.advance(6000))
+    expect(folder()).toBe(original)
+    await step(() => renderer.emit('blur'))
+    await step(() => clock.advance(8000))
+    expect(folder()).toBe(original)
+    await step(() => renderer.emit('focus'))
+    await step(() => clock.advance(200))
+    const focused = folder()
+    expect(focused).not.toBe(original)
+    expect(focused.source).toBe(original.source)
+    await step(() => view.resize(81, 30))
+    await step(() => clock.advance(100))
+    await step(() => view.resize(80, 30))
+    await step(() => clock.advance(100))
+    expect(folder()).toBe(focused)
+    await step(() => clock.advance(100))
+    const resized = folder()
+    expect(resized).not.toBe(focused)
+    now.mockReturnValue(Date.now() + 60_000)
+    await step(() => clock.advance(2200))
+    const awake = folder()
+    expect(awake).not.toBe(resized)
+    await step(() => view.mockInput.pressKey('r'))
+    const manual = folder()
+    expect(manual).not.toBe(awake)
+    await act(async () => { await view.mockMouse.click(73, 1) })
+    await step(() => clock.advance(200))
+    expect(folder()).not.toBe(manual)
+    expect(view.captureCharFrame()).toContain(preview!)
+  } finally {
+    now.mockRestore()
+    await act(async () => { await view.dispose() })
   }
 })
 
@@ -909,7 +982,27 @@ test('large trees expand one level without moving the clicked folder or the prev
     expect(frame()).not.toContain('file-0.ts ×')
     await interact(() => view.mockMouse.scroll(8, fileY, 'up'))
     expect(row('file-0.ts')).toBe(fileY)
+    const root = row('All files') + 2
+    expect(frame().split('\n')[root]).toContain('demo-app')
+    const firstTrack = row('▐')
+    const bottom = row('━━━━━━') - 1
+    const trackColor = (y: number) => view.captureSpans().lines[y]!.spans
+      .find((s) => s.text.includes('▐'))?.fg.toInts()
+    expect(firstTrack).toBe(root + 2)
+    expect(trackColor(firstTrack)).toEqual(RGBA.fromHex(palette.diff.scrollThumb).toInts())
+    expect(trackColor(bottom)).toEqual(RGBA.fromHex(palette.diff.scrollTrack).toInts())
+    await interact(() => view.mockMouse.moveTo(67, firstTrack))
+    expect(trackColor(firstTrack)).toEqual(RGBA.fromHex(palette.ui.accent).toInts())
+    await interact(() => view.mockMouse.drag(67, firstTrack, 67, bottom))
+    expect(frame().split('\n')[root]).toContain('demo-app')
+    expect(row('file-79.ts')).toBeGreaterThan(root)
+    expect(row('file-0.ts')).toBe(-1)
+    expect(row('preview content')).toBe(preview)
+    expect(frame()).toContain('README.md ×')
+    await interact(() => view.mockMouse.click(66, firstTrack))
+    expect(row('file-0.ts')).toBe(fileY)
     await click('mobile')
+    expect(row('▐')).toBe(-1)
     expect(row('preview content')).toBe(preview)
   } finally {
     await act(async () => {
@@ -1017,12 +1110,13 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
       await view.flush()
     })
   }
-  function locate(s: string) {
+  function locate(s: string, from = 0) {
     const rows = frame().split('\n')
-    const y = rows.findIndex((row) => row.includes(s))
+    const y = rows.findIndex((row, i) => i >= from && row.includes(s))
     if (y < 0) throw Error('Missing ' + s + ' in ' + frame())
     return { x: Bun.stringWidth(rows[y]!.split(s)[0]), y }
   }
+  const previewTrack = () => locate('▐', locate('━━━━━━').y + 1)
   const click = (s: string) => interact(() => mockMouse.click(locate(s).x, locate(s).y))
   const press = (s: string) => interact(() => mockInput.pressKey(s))
   function expectFolderStyle(name: string, color: string) {
@@ -1034,8 +1128,10 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
   function expectHighlight(y: number, color: string) {
     const { lines, cols } = view.captureSpans()
     const rows = frame().split('\n')
-    expect(rows[y - 1]).toBe(' ' + '▂'.repeat(cols - 2) + ' ')
-    expect(rows[y + 1]).toBe(' ' + '▆'.repeat(cols - 2) + ' ')
+    const bar = rows[y]!.includes('▐') ? '▐ ' : ''
+    const fill = cols - 2 - bar.length
+    expect(rows[y - 1]).toBe(' ' + '▂'.repeat(fill) + ' ' + bar)
+    expect(rows[y + 1]).toBe(' ' + '▆'.repeat(fill) + ' ' + bar)
     for (const line of lines.slice(y - 1, y + 2)) {
       for (const edge of [line.spans[0]!, line.spans.at(-1)!]) {
         expect(edge.bg.toInts()).toEqual(RGBA.fromHex(palette.ui.background).toInts())
@@ -1044,7 +1140,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     for (const pos of [y, y + 1]) {
       const spans = lines[pos]!.spans
       const painted = spans.filter((s) => s.bg.equals(RGBA.fromHex(color)))
-      expect(painted.reduce((n, s) => n + s.width, 0)).toBe(cols - 2)
+      expect(painted.reduce((n, s) => n + s.width, 0)).toBe(fill)
     }
   }
   try {
@@ -1132,7 +1228,8 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(selectedName?.fg.toInts()).toEqual(RGBA.fromHex(palette.files.selectedUnchanged).toInts())
     expect(frame()).toContain('"name": "notifications"')
     expect(frame()).toContain('Hide File')
-    expect(frame()).not.toContain('▐')
+    expect(locate('▐').y).toBeLessThan(locate('━━━━━━').y)
+    expect(frame().split('━━━━━━')[1]).not.toContain('▐')
     await click('notifications.ts')
     const modes = locate('File  Diff  Full Diff')
     expect(frame()).toContain('3 lines')
@@ -1174,7 +1271,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(frame()).toContain('2 lines')
     await interact(() => mockMouse.click(locate('2 lines').x + 8, modes.y))
     expect(frame()).toContain('3 lines')
-    const track = locate('▐')
+    const track = previewTrack()
     expect(track.x).toBe(62)
     expect(frame()).toContain('export const notificationRules')
     expect(frame()).toContain('1–' + (100 - track.y) + ' / 248')
@@ -1184,8 +1281,8 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     const handle = () =>
       view
         .captureSpans()
-        .lines.findIndex((row) =>
-          row.spans.some(
+        .lines.findIndex((row, i) =>
+          i >= track.y && row.spans.some(
             (span) =>
               span.text.includes('▐') &&
               [palette.diff.scrollThumb, palette.ui.accent].some((color) =>
@@ -1209,10 +1306,10 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     expect(highlighted()).toBe(true)
     await interact(() => mockMouse.drag(2, divider, 16, divider - 8))
     expect(locate('━━━━━━').y).toBe(divider - 8)
-    expect(locate('▐').y).toBe(track.y - 8)
+    expect(previewTrack().y).toBe(track.y - 8)
     expect(frame()).toContain('2–' + (109 - track.y) + ' / 248')
     await interact(() => mockMouse.drag(63, divider - 8, 63, divider))
-    expect(locate('▐').y).toBe(track.y)
+    expect(previewTrack().y).toBe(track.y)
     await interact(() => mockMouse.moveTo(12, track.y + 1))
     expect(highlighted()).toBe(false)
     expect(pointer).not.toHaveBeenCalled()
@@ -1243,7 +1340,7 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     await press('\x1b[5~') // Page Up
     expect(frame()).toContain('export const notificationRules')
     await click('defaults.ts')
-    expect(frame()).not.toContain('▐')
+    expect(frame().split('━━━━━━')[1]).not.toContain('▐')
     const title = locate('⤢')
     const code = locate('export const defaultTimeout')
     expect(code.y - title.y).toBe(4)
@@ -1347,6 +1444,8 @@ test('Rex-sized panel: read-only review, filters, preview, diff and resize', asy
     await press(' ')
     expect(frame()).toContain('Hide Diff')
     await interact(() => mockMouse.click(63, locate('theme.ts').y))
+    expect(frame()).not.toContain('export const radius = 8')
+    await interact(() => mockMouse.click(61, locate('theme.ts').y))
     expect(frame()).toContain('export const radius = 8')
     expect(frame()).toContain('export const size = 16')
     expect(frame()).not.toMatch(/staged/i)
@@ -1720,6 +1819,37 @@ test('preview selection copies only on a keypress and excludes gutters across mo
     await key('c')
     expect(copied).toHaveLength(4)
     expect(view.captureCharFrame()).toContain('中文链接')
+    await key('1')
+    await key('f', true)
+    await interact(() => view.mockMouse.drag(...at('first line'), ...at('first line', 4)))
+    expect(copied).toHaveLength(4)
+    await key('c')
+    expect(copied[4]).toBe('first')
+    expect(view.captureCharFrame()).toContain('Search in preview')
+    await interact(() => view.mockMouse.click(...at('Search in preview')))
+    await interact(() => view.mockInput.typeText('line'))
+    expect(view.captureCharFrame()).toContain('1/2')
+    await interact(() => view.mockMouse.drag(...at('last line'), ...at('last line', 8)))
+    await key('c')
+    await key('c', true)
+    await location()
+    expect(copied.slice(5)).toEqual(['last line', 'last line', 'docs/guide.md:3'])
+    expect(view.captureCharFrame()).toContain('1/2')
+    await key('f', true)
+    const findRow = () => view.captureCharFrame().split('\n').find((row) => row.includes('↑') && row.includes('↓'))
+    expect(findRow()).toMatch(/last line +1\/1/)
+    await key('f', true)
+    expect(findRow()).toMatch(/last line +1\/1/)
+    await interact(() => view.mockMouse.drag(...at('first line'), ...at('first line', 4)))
+    await key('\x1b[102;9u') // Super+F
+    expect(findRow()).toMatch(/first +1\/1/)
+    await key('c')
+    expect(copied).toHaveLength(8)
+    expect(findRow()).toMatch(/ c +No matches/)
+    await interact(async () => {
+      view.mockInput.pressEscape()
+      await Bun.sleep(80)
+    })
     await key('c', true)
     expect(closed).toBe(true)
   } finally {
@@ -1850,6 +1980,85 @@ test('search indexes dense results across gaps and skips diff headers', () => {
   ])
 })
 
+test('long preview lines scroll in cells with a fixed gutter and selectable text', async () => {
+  const file = { path: 'long.txt', code: 'M', state: 'changed' as const }
+  const long = 'abcSTART' + '文字'.repeat(21) + 'tailEND'
+  const copied: string[] = []
+  const view = await testRender(
+    <Panel
+      source={{
+        snapshot: () => ({ branch: 'main', rows: [file], allFiles: [file] }),
+        preview: (_, mode) => mode === 'file'
+          ? [long, 'abcSTART' + '.'.repeat(84) + 'tailEND']
+          : ['@@ -1 +1 @@', '-old', '+' + long, ...Array(30).fill(' short')],
+      }}
+      initialPath={file.path}
+      copyText={async (text) => { copied.push(text); return 'copied' }}
+      onClose={() => {}}
+    />,
+    { width: 54, height: 24, exitOnCtrlC: false }
+  )
+  const { mockInput: keys, mockMouse: mouse } = view
+  const rows = () => view.captureCharFrame().split('\n')
+  const track = () => rows().findLastIndex((line) => line.includes('▂▂'))
+  async function interact(fn: () => unknown) {
+    await act(async () => { await fn() })
+    await act(async () => { await view.flush() })
+  }
+  try {
+    await interact(() => view.flush())
+    await interact(() => keys.pressEnter())
+    await interact(() => keys.pressKey('1'))
+    const y = rows().findIndex((s) => s.includes('abcSTART'))
+    const gutter = rows()[y]!.split('abcSTART')[0]!
+    expect(gutter).toContain('│')
+    expect(track()).toBe(23)
+    expect(rows()[track()]!.indexOf('▂')).toBe(gutter.length)
+    const trackColors = () => view.captureSpans().lines[track()]!.spans
+      .filter((span) => span.text.includes('▂')).map((span) => span.fg.toInts())
+    const color = (hex: string) => RGBA.fromHex(hex).toInts()
+    expect(trackColors()).toEqual([color(palette.diff.scrollThumb), color(palette.diff.scrollTrack)])
+    await interact(() => mouse.moveTo(gutter.length + 2, track()))
+    expect(trackColors()[0]).toEqual(color(palette.ui.accent))
+    await interact(() => mouse.scroll(20, y, 'right'))
+    expect(rows()[y]!.startsWith(gutter + 'START')).toBe(true)
+    await interact(() => mouse.scroll(20, y, 'left'))
+    expect(rows()[y]!.startsWith(gutter + 'abcSTART')).toBe(true)
+    await interact(() => mouse.drag(gutter.length + 2, track(), 52, track()))
+    expect(trackColors()[0]).toEqual(color(palette.diff.scrollTrack))
+    expect(rows()[y]!).toContain('tailEND')
+    expect(rows()[y + 1]!).toContain('tailEND')
+    expect(rows()[y]!.startsWith(gutter)).toBe(true)
+    const end = (row: string) => Bun.stringWidth(row.slice(0, row.indexOf('tailEND')))
+    const x = end(rows()[y]!)
+    expect(x).toBe(end(rows()[y + 1]!))
+    await interact(() => keys.pressArrow('right'))
+    expect(end(rows()[y]!)).toBe(x)
+    await interact(() => mouse.drag(x, y, x + 6, y))
+    await interact(() => keys.pressKey('c'))
+    expect(copied).toEqual(['tailEND'])
+    await interact(() => mouse.click(gutter.length, track()))
+    expect(rows()[y]!).toContain('abcSTART')
+    await interact(() => mouse.scroll(20, y, 'down', { modifiers: { shift: true } }))
+    expect(rows()[y]!.startsWith(gutter + 'START')).toBe(true)
+    await interact(() => view.resize(115, 24))
+    expect(track()).toBe(-1)
+    expect(rows()[y]!).toContain(long)
+    await interact(() => view.resize(54, 24))
+    for (const mode of ['2', '3']) {
+      await interact(() => keys.pressKey(mode))
+      expect(track()).toBe(23)
+      expect(rows()[y]!).toContain('▐')
+      await interact(() => mouse.click(50, track()))
+      expect(rows()[y + 1]!).toMatch(/\+ .*tailEND/)
+      await interact(() => mouse.click(10, track()))
+      expect(rows()[y + 1]!).toContain('+ abcSTART')
+    }
+  } finally {
+    await act(async () => { await view.dispose() })
+  }
+})
+
 test('find in a preview jumps across the viewport, wraps, and keeps typing out of shortcuts', async () => {
   const file = { path: 'demo.ts', code: 'M', state: 'changed' as const }
   const long = '中文'.repeat(55) + 'Qfc.tail'
@@ -1903,6 +2112,8 @@ test('find in a preview jumps across the viewport, wraps, and keeps typing out o
     expect(frame()).toContain('1/3')
     expect(frame()).toContain('qfc.head')
     await clickFind('↓')
+    expect(frame()).toContain('2/3')
+    await actOn(() => keys.pressKey('f', { ctrl: true }))
     expect(frame()).toContain('2/3')
     await clickFind('↑')
     expect(frame()).toContain('1/3')

@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { resolveImageRenderProtocol } from '@opentui/core'
 import { useRenderer } from '@opentui/react'
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useReducer, useState } from 'react'
 import { palette as c } from '../theme/theme'
 
 const seti = join(homedir(), 'Library/Application Support/Zed/extensions/installed/seti-icons')
@@ -186,9 +186,12 @@ const glyphs: Record<string, [string, string]> = {
   default: ['\ue612', c.fallbackIcons.default],
 }
 
-export const GraphicIcons = createContext(false)
+// A new generation replaces only the Kitty image nodes. Keep the cached PNG
+// sources and the surrounding tree, tabs, hover targets and scroll state.
+export const GraphicIcons = createContext<number | false>(false)
 export function useGraphicIcons() {
   const renderer = useRenderer()
+  const [generation, redrawIcons] = useReducer((n: number) => n + 1, 1)
   const supportsImages = () =>
     resolveImageRenderProtocol('auto', renderer.capabilities, !!renderer.resolution) === 'kitty'
   const [enabled, setEnabled] = useState(supportsImages)
@@ -215,7 +218,50 @@ export function useGraphicIcons() {
       void iconPng('openFolder:changed', bg)
     }
   }, [enabled])
-  return enabled
+  useEffect(() => {
+    if (!enabled) return
+    // A terminal can discard image data or placements while the computer is
+    // asleep. A normal React render of an unchanged image sends nothing.
+    const { clock } = renderer
+    let pending: ReturnType<typeof clock.setTimeout> | undefined
+    let heartbeat: ReturnType<typeof clock.setInterval> | undefined
+    function schedule() {
+      if (heartbeat === undefined) return
+      if (pending !== undefined) clock.clearTimeout(pending)
+      pending = clock.setTimeout(redrawIcons, 150)
+    }
+    function start() {
+      if (heartbeat !== undefined) clock.clearInterval(heartbeat)
+      let last = Date.now()
+      heartbeat = clock.setInterval(() => {
+        const now = Date.now()
+        // Sleep need not produce a focus event if the pane stayed active.
+        if (now - last > 5000) schedule()
+        last = now
+      }, 2000)
+    }
+    function blur() {
+      if (pending !== undefined) clock.clearTimeout(pending)
+      if (heartbeat !== undefined) clock.clearInterval(heartbeat)
+      heartbeat = undefined
+      pending = undefined
+    }
+    function focus() {
+      start()
+      schedule()
+    }
+    start()
+    renderer.on('blur', blur)
+    renderer.on('focus', focus)
+    renderer.on('resize', schedule)
+    return () => {
+      blur()
+      renderer.off('blur', blur)
+      renderer.off('focus', focus)
+      renderer.off('resize', schedule)
+    }
+  }, [enabled, renderer])
+  return { graphics: enabled ? generation : false, redrawIcons } as const
 }
 
 export function Icon({ name: glyphName, background, ignored = false }: {
@@ -224,10 +270,12 @@ export function Icon({ name: glyphName, background, ignored = false }: {
   ignored?: boolean
 }) {
   const name = ignored ? glyphName + ':ignored' : glyphName
-  const enabled = useContext(GraphicIcons)
+  const generation = useContext(GraphicIcons)
+  const enabled = generation !== false
   const key = name + background
   const [last, setLast] = useState<{ name: string; data: Buffer }>()
   const [failed, setFailed] = useState<string>()
+  const attempt = key + ':' + generation
   const loaded = ready.has(key)
   useEffect(() => {
     if (!enabled || loaded) return
@@ -235,26 +283,27 @@ export function Icon({ name: glyphName, background, ignored = false }: {
     iconPng(name, background).then((data) => {
       if (active) {
         if (data) setLast({ name, data })
-        else setFailed(key)
+        else setFailed(attempt)
       }
     })
     return () => {
       active = false
     }
-  }, [name, background, enabled, key, loaded])
+  }, [name, background, enabled, attempt, loaded])
   const changed = name.endsWith(':changed')
   const [glyph, color] = glyphs[changed ? glyphName.split(':')[0]! : glyphName] ?? glyphs.default!
   const muted = glyphName === 'folder' || glyphName === 'openFolder' ? c.folders.ignored : c.files.ignored
   const image = ready.get(key) ?? (last?.name === name ? last.data : undefined)
   if (enabled && !loaded && !image) return <box width={2} height={1} />
-  return enabled && image && failed !== key ? (
+  return enabled && image && failed !== attempt ? (
     <image
+      key={generation}
       source={image}
       fit="fill"
       protocol="kitty"
       width={2}
       height={1}
-      onError={() => setFailed(key)}
+      onError={() => setFailed(attempt)}
     />
   ) : (
     <text

@@ -124,7 +124,7 @@ export function markMatches<T extends { text: string }>(
 
 export function usePreviewFind(
   path: string | undefined, rows: Row[], width: number, height: number, codeWidth: number,
-  offset: number, pan: number, update: (position: { scroll: number; pan: number }) => void
+  offset: number, pan: number, maxPan: number, update: (position: { scroll: number; pan: number }) => void
 ) {
   const [search, setSearch] = useState<{ path: string; query: string; index: number }>()
   const input = useRef<InputRenderable>(null)
@@ -140,15 +140,13 @@ export function usePreviewFind(
     const { row, start } = results.locate(index)!
     const line = rows[row]!
     let pan = 0
-    if ('body' in line && Bun.stringWidth(line.body.slice(0, start + query.length)) >= codeWidth) {
-      const prefix = Array.from(line.body.slice(0, start))
-      const spare = Math.max(0, codeWidth - Bun.stringWidth(query) - 1)
-      pan = prefix.length
-      let left = Math.min(spare, Math.floor(codeWidth / 4))
-      while (pan > 0 && (left -= Bun.stringWidth(prefix[pan - 1]!)) >= 0) pan--
+    if ('body' in line && Bun.stringWidth(line.body.slice(0, start + query.length)) > codeWidth) {
+      const prefix = Bun.stringWidth(line.body.slice(0, start))
+      const spare = Math.max(0, codeWidth - Bun.stringWidth(query))
+      pan = clamp(prefix - Math.min(spare, Math.floor(codeWidth / 4)), maxPan)
     }
     update({ scroll: clamp(row - Math.floor(height / 2), rows.length - height), pan })
-  }, [results, index, height, codeWidth])
+  }, [results, index, height, codeWidth, maxPan])
 
   function close() {
     setSearch(undefined)
@@ -158,17 +156,20 @@ export function usePreviewFind(
       setSearch({ ...search, index: (index + delta + results.total) % results.total })
     input.current?.focus()
   }
-  function handle(k: KeyEvent, selection: () => string) {
+  function handle(k: KeyEvent, takePreviewSelection: () => string) {
     if (!path) return false
     const shortcut = k.name === 'f' && (k.ctrl || k.super || k.meta)
     if (shortcut || (!open && k.sequence === '/')) {
       k.preventDefault()
-      if (open) {
-        input.current?.focus()
-        input.current?.selectAll()
+      const text = takePreviewSelection()
+      const selected = text.includes('\n') ? '' : text.slice(0, 512)
+      if (open && input.current) {
+        input.current.focus()
+        // Setting value emits onInput and resets the match index before selectAll.
+        if (selected) input.current.value = selected
+        input.current.selectAll()
       } else {
-        const text = selection()
-        setSearch({ path, query: text.includes('\n') ? '' : text.slice(0, 512), index: 0 })
+        setSearch({ path, query: selected, index: 0 })
       }
       return true
     }
@@ -197,7 +198,7 @@ export function usePreviewFind(
     const text = 'body' in line ? line.body : line.parts.map((p) => p.text).join('')
     const prefix = text.slice(0, hit.start + query.length)
     const end = 'body' in line
-      ? width - codeWidth + Bun.stringWidth(pan ? Array.from(prefix).slice(pan).join('') : prefix)
+      ? width - codeWidth + Bun.stringWidth(prefix) - pan
       : 2 + Bun.stringWidth(prefix)
     if (end > width - boxWidth - 2) top = Math.min(height - boxHeight, hit.row - offset + 1)
   }

@@ -29,13 +29,13 @@ Rex Changes 基于 [OpenTUI](https://github.com/anomalyco/opentui) 和 React 开
 
 ## 安装到 Rex
 
-在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.5 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.5/install.sh)。
+在已安装 Git 的本机 Rex 终端中运行，**无需预装 Bun**。执行前可先查看 [v0.1.6 安装脚本](https://github.com/Lostsory/rex-changes/blob/v0.1.6/install.sh)。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.5/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.6/install.sh | bash
 ```
 
-脚本从 v0.1.5 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
+脚本从 v0.1.6 标签下载对应源码，依次检查 PATH、Bun 安装目录和插件自带的运行时。已有 1.3.14 或更高的稳定版就直接复用。找不到兼容版本时，会下载官方 [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0)，按脚本内固定的 SHA-256 校验值核对下载包，然后安装到 `rex-changes/app/bin/bun`。不会替换全局 Bun、修改 PATH 或写入 Shell 配置。
 
 自动安装运行时支持 macOS 和 Linux 的 ARM64、x86-64 设备，需要 curl、unzip 和 sha256sum 或 shasum。其他平台请自行提供兼容的 Bun。
 
@@ -154,7 +154,7 @@ bun install --frozen-lockfile
 | `diff` | 增删统计、行背景、行号区域、行内差异高亮、滚动条轨道和滑块 |
 | `fallbackIcons` | Nerd Font 文件图标的颜色。Zed Seti 的 SVG 保留原配色 |
 
-保存后运行 `./changes --check-theme` 检查配置，重新打开面板生效。`r` 只刷新文件。格式错误的字段会回退到默认值，JSON 无法解析时整份配置回退。要恢复全部默认设置，将个人配置内容改为 `{}` 即可。主题只从个人配置目录读取，不读取被审查仓库中的同名文件。
+保存后运行 `./changes --check-theme` 检查配置，重新打开面板生效。`r` 会刷新文件并重绘图标，不会重新加载主题。格式错误的字段会回退到默认值，JSON 无法解析时整份配置回退。要恢复全部默认设置，将个人配置内容改为 `{}` 即可。主题只从个人配置目录读取，不读取被审查仓库中的同名文件。
 
 ## 操作
 
@@ -177,6 +177,8 @@ bun install --frozen-lockfile
 按 `⌘F` 在预览区右上角打开搜索框。搜索范围是当前标签的预览内容，包括屏幕外的行。搜索按字面匹配，忽略大小写。先拖选单行文字再打开查找，会自动填入选区。Diff 只搜索当前差异片段。要包含未改动的行，切换到 Full Diff。只查修改后的内容，切换到 File。
 
 ![在 Diff 中查找并查看当前匹配和总数](docs/screenshots/find.png)
+
+搜索框打开时，在预览正文重新选中单行文字，按 `⌘F` 或 `Ctrl+F` 即可换成新词搜索。没有新选区时，快捷键会选中原搜索词，保留当前匹配位置。按 `c` 或 `Ctrl+C` 可复制正文选区，不改变搜索词。
 
 安装时启用快捷键后，Changes 窗格会响应 `⌘F`，其他窗格沿用 Rex 的查找功能。已有自定义绑定时优先使用原绑定。在独立终端或未安装快捷键时，可用 `Ctrl+F` 或 `/`。
 
@@ -241,8 +243,9 @@ Git 忽略的文件和目录用淡色显示。展开忽略目录时只加载下�
 | 点击顶部 Changes 或按 Esc | 退出放大视图，预览中按 Esc 回到纯列表 |
 | 上下键、滚轮 | 上下键选择目录或文件，放大预览后滚动正文。滚轮只滚动所在区域，面板收到失焦通知后暂停响应滚轮 |
 | PgUp 和 PgDn | 长预览按页滚动，没有长预览时按页浏览文件列表 |
-| 左右键 | 横向查看长行 |
-| ?、r 或 q | 查看快捷键、立即刷新或关闭面板 |
+| 点击或拖动右侧滚动条 | 独立滚动文件列表或预览正文。滚动文件列表时保持当前预览。 |
+| 拖动底部滚动条、触控板横滑、Shift + 滚轮或左右键 | 在 File、Diff 和 Full Diff 中横向查看长行。行号和增删标记保持固定，正文放得下时自动隐藏横向滚动条。 |
+| ?、r 或 q | 查看快捷键、刷新文件并重绘图标或关闭面板 |
 
 聚焦时每两秒在后台检查一次，内容未变时跳过重绘。收到终端失焦事件后暂停，重新聚焦时立即检查。Files 显示全部文件数，Changes 显示变更文件总数。顶部显示相对 HEAD 的净增删行数，另计未跟踪文本文件。出现 ≈ 时部分文件无法统计。冲突和子模块请在外部处理。局部 Diff 每段最多显示 5000 行。文本模式每行最多 4096 个字符。File 和未跟踪文件的预览上限为 2 MiB，单次 Git 输出上限为 32 MiB。
 

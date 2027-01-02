@@ -29,13 +29,13 @@ Rex Changes runs in a Rex split or a standalone terminal. It uses [OpenTUI](http
 
 ## Install in Rex
 
-Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.5 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.5/install.sh) first.
+Run this in a local Rex terminal with Git installed. **No global Bun installation is required.** Review the [v0.1.6 installer](https://github.com/Lostsory/rex-changes/blob/v0.1.6/install.sh) first.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.5/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Lostsory/rex-changes/v0.1.6/install.sh | bash
 ```
 
-The installer downloads the matching v0.1.5 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
+The installer downloads the matching v0.1.6 source tag. It reuses stable Bun 1.3.14 or newer from your PATH, Bun home or a previous install. If needed, it downloads [Bun 1.5.0](https://github.com/oven-sh/bun/releases/tag/bun-v1.5.0), checks the archive against a pinned SHA-256 digest and installs it under `rex-changes/app/bin/bun`. It leaves your global Bun, PATH and shell profiles unchanged.
 
 Automatic runtime setup supports macOS and Linux on ARM64 and x86-64. It uses curl, unzip and sha256sum or shasum. On other systems, provide a compatible Bun yourself.
 
@@ -111,6 +111,8 @@ The demo creates a temporary Git repository with two working trees. Open `README
 | Click the project name or press `t` | List worktrees by branch and path. A check marks the current one. Select with the mouse or arrows and Enter. |
 | `f` or Tab · `v` | Filter to changed files or show all files · switch tree and list views |
 | Click a file or press Space | Open the preview. Drag the divider to resize. |
+| Click or drag the scrollbar on the right | Scroll the file list or the preview independently. Scrolling the list keeps the current preview open. |
+| Drag the bottom scrollbar, swipe horizontally, use Shift + wheel or press ← / → | Scroll long lines in File, Diff or Full Diff. Line numbers and diff signs stay in place. |
 | `⌘F`, `Ctrl+F` or `/` | Find text in the current preview. Enter or ↓ moves forward, Shift+Enter or ↑ moves back, Esc closes Find. |
 | Drag over preview text, then press `c` or `Ctrl+C` | Copy visible text without line numbers or diff signs. Esc clears the selection. Without a selection, Ctrl+C quits. |
 | Select preview text and press `⌥⌘C` in Rex | Copy the repository-relative location, such as `src/settings/notifications.ts:24-26` or `src/settings/notifications.ts:24`. Diff uses working-copy lines unless only deleted lines are selected. An empty selection leaves the clipboard unchanged. |
@@ -122,7 +124,7 @@ The demo creates a temporary Git repository with two working trees. Open `README
 | Right-click a tab, file or folder | Copy the absolute path or the path relative to the current worktree, or reveal the item in Finder on macOS. |
 | `m` | Open the menu for the active preview tab or, with the preview closed, the selected tree item. Use ↑/↓ and Enter to choose, Esc to cancel. |
 | Enter · Esc | Expand a preview · return to the previous view |
-| `?` · `r` · `q` | Show shortcuts · refresh · quit |
+| `?` · `r` · `q` | Show shortcuts · refresh files and redraw icons · quit |
 
 Click the split icon next to Expand in the preview tab bar to switch between stacked and side-by-side panes. Rex Changes remembers the layout and each divider ratio across projects and restarts. Below 57 columns, the button disappears and the panes stack temporarily. Widen the terminal to restore the layout.
 
@@ -137,6 +139,8 @@ The panel checks for changes in the background every two seconds and skips uncha
 Press `⌘F` to open Find in the upper-right corner of the preview. Search is case-insensitive and matches literal text across the current preview, including off-screen rows. Select a single line of text before opening Find to use it as the query. Diff searches the displayed hunks. Switch to Full Diff to include unchanged lines, or File to search just the working copy.
 
 ![Find in a diff with the current match and total count](docs/screenshots/find.png)
+
+With Find open, select text on one line in the preview and press `⌘F` or `Ctrl+F` to search for it instead. Without a new selection, the shortcut selects the existing query and keeps your place in the results. Press `c` or `Ctrl+C` to copy selected preview text without changing the query.
 
 With shortcuts enabled, the Rex integration sends ⌘F to the Changes pane and opens Rex Find in other panes. An existing custom binding takes precedence. In standalone terminals or with shortcuts disabled, use Ctrl+F or `/`.
 

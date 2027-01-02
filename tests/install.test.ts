@@ -127,11 +127,11 @@ test('piped Bash installer uses GitHub or HTTPS, cleans up and removes itself of
       exec "$REAL_BUN" "$@"
     `, { mode: 0o755 })
     writeFileSync(join(dir, 'rex'), rex, { mode: 0o755 })
-    writeFileSync(join(dir, 'gh'), '#!/bin/sh\n[ "$VIA" = gh ] && [ "$4" = repos/Lostsory/rex-changes/tarball/refs/tags/v0.1.5 ] && cat "$ARCHIVE"\n', { mode: 0o755 })
+    writeFileSync(join(dir, 'gh'), '#!/bin/sh\n[ "$VIA" = gh ] && [ "$4" = repos/Lostsory/rex-changes/tarball/refs/tags/v0.1.6 ] && cat "$ARCHIVE"\n', { mode: 0o755 })
     writeFileSync(join(dir, 'curl'), `#!/bin/sh
       [ "$VIA" = curl ] || exit 1
       case "$*" in
-        *codeload.github.com/Lostsory/rex-changes/tar.gz/refs/tags/v0.1.5*|*bun/releases/download/*) ;;
+        *codeload.github.com/Lostsory/rex-changes/tar.gz/refs/tags/v0.1.6*|*bun/releases/download/*) ;;
         *) exit 1 ;;
       esac
       while [ "$#" -gt 0 ]; do

@@ -1,6 +1,6 @@
 {
   "name": "rex-changes",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Review local Git worktrees and diffs in a read-only Rex terminal pane.",
   "license": "MIT",
   "repository": "github:Lostsory/rex-changes",

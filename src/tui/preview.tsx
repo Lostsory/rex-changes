@@ -8,7 +8,7 @@ import { palette as c } from '../theme/theme'
 import { Button } from './controls'
 import { markMatches, type Matches } from './find'
 import { syntaxParts, type Highlight } from './syntax'
-import { clamp, clip } from './layout'
+import { clamp, clip, previewSlice } from './layout'
 
 export type DisplayMode = PreviewMode | 'markdown' | 'image'
 
@@ -132,69 +132,6 @@ export function PreviewDivider({
   )
 }
 
-// A half-cell stroke with a two-column hit area. Keep the last cell clear
-// so Rex doesn't extend the thumb into the padding at the edge of the pane.
-export function PreviewScrollbar({
-  height,
-  total,
-  offset,
-  onSeek,
-}: {
-  height: number
-  total: number
-  offset: number
-  onSeek: (line: number) => void
-}) {
-  const grip = useRef<number | null>(null)
-  const pointer = usePointer()
-  const [hover, setHover] = useState(false)
-  const size = Math.min(height - 1, Math.max(2, Math.round((height * height) / total)))
-  const travel = height - size
-  const limit = total - height
-  const top = Math.round((offset * travel) / limit)
-  const seek = (e: MouseEvent) => {
-    if (grip.current === null || !e.currentTarget) return
-    const y = e.y - e.currentTarget.y - grip.current
-    onSeek(Math.round((clamp(y, travel) * limit) / travel))
-  }
-  const press = (e: MouseEvent) => {
-    if (e.button !== 0 || !e.currentTarget) return
-    e.preventDefault()
-    e.stopPropagation()
-    const y = e.y - e.currentTarget.y
-    if (y >= top && y < top + size) grip.current = y - top
-    else {
-      grip.current = Math.floor(size / 2)
-      seek(e)
-    }
-  }
-  const release = () => {
-    grip.current = null
-  }
-  useBlur(release)
-  const stroke = (length: number) => '▐\n'.repeat(length)
-  return (
-    <box
-      width={2}
-      height={height}
-      onMouseDown={press}
-      onMouseDrag={seek}
-      onMouseUp={release}
-      onMouseDragEnd={release}
-      {...pointer.hover(
-        () => setHover(true),
-        () => setHover(false)
-      )}
-    >
-      <text width={1} height={height} selectable={false} fg={c.diff.scrollTrack}>
-        {stroke(top)}
-        <span fg={hover ? c.ui.accent : c.diff.scrollThumb}>{stroke(size)}</span>
-        {stroke(travel - top)}
-      </text>
-    </box>
-  )
-}
-
 const bold = Attr.BOLD
 
 export function PreviewLine({
@@ -203,6 +140,8 @@ export function PreviewLine({
   matches,
   line,
   width,
+  codeWidth,
+  singleGutter,
   pan,
   digits,
 }: {
@@ -211,19 +150,20 @@ export function PreviewLine({
   matches?: Matches
   line: Line
   width: number
+  codeWidth: number
+  singleGutter: boolean
   pan: number
   digits: number
 }) {
   const { type, body } = line
-  const content = pan ? Array.from(body).slice(pan).join('') : body
-  const offset = body.length - content.length
-  function paint(code: string, bg?: string) {
+  const { code, offset, pad } = previewSlice(body, pan, codeWidth)
+  function paint(bg?: string) {
     if (!syntax && !line.mark && !matches) return code
-    // Diff marks and panning count code points, while Prism uses UTF-16 offsets.
+    // Diff marks count code points, while Prism and Find use UTF-16 offsets.
     let mark: [number, number] | undefined
     if (line.mark) {
-      const chars = Array.from(code)
-      const column = (n: number) => chars.slice(0, Math.max(0, n - pan)).join('').length
+      const chars = Array.from(body)
+      const column = (n: number) => clamp(chars.slice(0, n).join('').length - offset, code.length)
       mark = [column(line.mark[0]), column(line.mark[1])]
     }
     const parts = syntaxParts(code, syntax, offset, mark, bg)
@@ -241,7 +181,7 @@ export function PreviewLine({
         <text fg={c.diff.divider} selectable={false}>
           │
         </text>
-        <box width={2} />
+        <box width={2 + pad} />
         <text
           flexGrow={1}
           height={1}
@@ -250,7 +190,7 @@ export function PreviewLine({
           selectionBg={c.ui.accent}
           selectionFg={c.ui.background}
         >
-          {paint(clip(content, width - digits - 7))}
+          {paint()}
         </text>
       </box>
     )
@@ -273,8 +213,7 @@ export function PreviewLine({
     deleted = type === 'del'
   const number = (v?: number) => String(v ?? '').padStart(digits)
   const gutter =
-    width < 44 ? number(line.after ?? line.before) : number(line.before) + ' ' + number(line.after)
-  const code = clip(content, width - gutter.length - 6)
+    singleGutter ? number(line.after ?? line.before) : number(line.before) + ' ' + number(line.after)
   const sign = added ? '+' : deleted ? '−' : ' '
   const accent = added ? c.diff.added : deleted ? c.diff.removed : c.ui.dim
   return (
@@ -290,7 +229,7 @@ export function PreviewLine({
       >
         {' ' + gutter + ' '}
       </text>
-      <text selectable={false} fg={accent}>{' ' + sign + ' '}</text>
+      <text selectable={false} fg={accent}>{' ' + sign + ' '.repeat(1 + pad)}</text>
       <text
         flexGrow={1}
         height={1}
@@ -299,7 +238,7 @@ export function PreviewLine({
         selectionBg={c.ui.accent}
         selectionFg={c.ui.background}
       >
-        {paint(code, added ? c.diff.addedHighlight : c.diff.removedHighlight)}
+        {paint(added ? c.diff.addedHighlight : c.diff.removedHighlight)}
       </text>
     </box>
   )

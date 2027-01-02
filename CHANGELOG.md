@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.6](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.6)
+
+- Scroll the file list and preview independently. Drag the bottom scrollbar, swipe horizontally, use Shift + wheel or press ← / → to read long lines in File, Diff and Full Diff. Line numbers and diff signs stay fixed.
+- Copy selected preview text while Find is open. Select text on one line and press `⌘F` or `Ctrl+F` to replace the query. With no new selection, the current match stays in view.
+- Redraw file and folder icons after wake, focus changes and terminal resizing. Press `r` to refresh the panel and redraw icons manually.
+
+![File list and preview scrollbars in the demo repository](docs/screenshots/scrollbars.png)
+
 ## [0.1.5](https://github.com/Lostsory/rex-changes/releases/tag/v0.1.5)
 
 - Right-click a preview tab to close it, other tabs, tabs to the left or right, unmodified tracked files, or all tabs. The menu acts on the tab you clicked without switching previews.
